@@ -1,0 +1,151 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wrestlingdev-mariadb-backup
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 240
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: wrestlingdev-mariadb-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    statefulset.kubernetes.io/pod-name: wrestlingdev-mariadb-0
+                topologyKey: kubernetes.io/hostname
+          initContainers:
+          - name: backup
+            image: mariadb:10.11.20
+            command:
+            - /bin/bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              umask 077
+              rm -rf /staging/backup /staging/backup.tar.gz
+              mariadb-backup --backup --datadir=/var/lib/mysql \
+                --target-dir=/staging/backup \
+                --host=wrestlingdev-mariadb-0.wrestlingdev-mariadb \
+                --port=3306 --user="$DB_USERNAME"
+              mariadb-backup --prepare --target-dir=/staging/backup
+              tar -czf /staging/backup.tar.gz -C /staging/backup .
+            env:
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: dbusername
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: dbpassword
+            volumeMounts:
+            - name: database
+              mountPath: /var/lib/mysql
+              readOnly: true
+            - name: database-config
+              mountPath: /etc/mysql/mariadb.conf.d
+              readOnly: true
+            - name: staging
+              mountPath: /staging
+          containers:
+          - name: upload
+            image: rclone/rclone:1.76.0
+            command:
+            - /bin/sh
+            - -eu
+            - -c
+            - |
+              : "${RCLONE_TYPE:?missing remote type}"
+              : "${RCLONE_PATH:?missing remote path}"
+              : "${RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID:?missing S3 access ID}"
+              : "${RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY:?missing S3 access key}"
+              : "${RCLONE_CONFIG_BACKUP_ENDPOINT:?missing S3 endpoint}"
+              : "${RCLONE_CONFIG_BACKUP_REGION:?missing S3 region}"
+              [ "$RCLONE_TYPE" = s3 ] || { echo "Only S3 backups are supported" >&2; exit 1; }
+              case "$RCLONE_PATH" in
+                /*|*:*|..|../*|*/../*|*/..) echo "Invalid remote path" >&2; exit 1 ;;
+              esac
+              test -s /staging/backup.tar.gz
+              remote="backup:${RCLONE_PATH%/}"
+              archive="mariadb-backup-$(date -u +%Y%m%dT%H%M%SZ)-${POD_UID}.tar.gz"
+              # Extra arguments are whitespace-separated flags, not shell code.
+              set -f
+              set -- ${RCLONE_EXTRA_ARGS:-}
+              rclone copyto /staging/backup.tar.gz "$remote/$archive" "$@"
+              rclone delete "$remote" --min-age 7d --max-depth 1 \
+                --include '/mariadb-backup-*.tar.gz' "$@"
+            env:
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: RCLONE_TYPE
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: rclone_type
+            - name: RCLONE_PATH
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: rclone_path
+            - name: RCLONE_EXTRA_ARGS
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: rclone_extra_args
+            - name: RCLONE_CONFIG_BACKUP_TYPE
+              value: s3
+            - name: RCLONE_CONFIG_BACKUP_PROVIDER
+              value: Other
+            - name: RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: s3_access_id
+            - name: RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: s3_access_key
+            - name: RCLONE_CONFIG_BACKUP_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: s3_endpoint
+            - name: RCLONE_CONFIG_BACKUP_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: wrestlingdev-secrets
+                  key: s3_region
+            volumeMounts:
+            - name: staging
+              mountPath: /staging
+              readOnly: true
+          volumes:
+          - name: database
+            persistentVolumeClaim:
+              claimName: wrestlingdev-mariadb-pv-claim
+              readOnly: true
+          - name: database-config
+            configMap:
+              name: mariadb-mysettings
+          - name: staging
+            emptyDir: {}

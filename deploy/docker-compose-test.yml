@@ -47,7 +47,8 @@ services:
       - /etc/timezone:/etc/timezone:ro
 
   db:
-    image: mariadb:10.10
+    image: mariadb:10.11.20
+    stop_grace_period: 2m
     ports:
       - "3306:3306"
     volumes:
@@ -56,19 +57,20 @@ services:
       - /etc/timezone:/etc/timezone:ro
     environment:
       - MYSQL_ROOT_PASSWORD=password
+      - MARIADB_AUTO_UPGRADE=1
     restart: always
     networks:
       database:
       exporters:
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mariadb -h 127.0.0.1 -u root -e 'SELECT 1' >/dev/null"]
-      start_period: 5s
+      start_period: 10m
       interval: 5s
       timeout: 5s
       retries: 10
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.153.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otelcol/config.yml"]
     depends_on:
       - jaeger
@@ -83,7 +85,7 @@ services:
       - /etc/timezone:/etc/timezone:ro
 
   jaeger-storage-init:
-    image: jaegertracing/all-in-one:1.62.0
+    image: busybox:1.37.0
     user: "0:0"
     entrypoint: ["chown", "10001:0", "/badger"]
     network_mode: none
@@ -91,27 +93,21 @@ services:
       - jaeger:/badger
 
   jaeger:
-    image: jaegertracing/all-in-one:1.62.0
-    command:
-      - --badger.ephemeral=false
-      - --badger.directory-key=/badger/keys
-      - --badger.directory-value=/badger/values
-      - --badger.span-store-ttl=168h
+    image: jaegertracing/jaeger:2.20.0
+    command: ["--config=/etc/jaeger/config.yml"]
     depends_on:
       jaeger-storage-init:
         condition: service_completed_successfully
     volumes:
       - jaeger:/badger
-    environment:
-      - SPAN_STORAGE_TYPE=badger
-      - COLLECTOR_OTLP_ENABLED=true
+      - ./jaeger-config.yml:/etc/jaeger/config.yml:ro
     ports:
       - "16686:16686"
     networks:
       metrics:
 
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -127,7 +123,7 @@ services:
       - prometheus:/prometheus
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.60.5
+    image: ghcr.io/google/cadvisor:v0.61.1
     command:
       - --docker_only=true
       # housekeeping_interval is the interval at which cadvisor will collect and process metrics. default is 1s.
@@ -142,7 +138,7 @@ services:
       exporters:
 
   node-exporter:
-    image: prom/node-exporter:v1.9.1
+    image: prom/node-exporter:v1.13.1
     command:
       - --path.rootfs=/host
       - --path.procfs=/host/proc
@@ -158,7 +154,7 @@ services:
       exporters:
 
   mariadb-exporter-init:
-    image: mariadb:10.10
+    image: mariadb:10.11.20
     entrypoint: ["bash", "/init-exporter.sh"]
     environment:
       MYSQL_HOST: db
@@ -173,7 +169,7 @@ services:
       exporters:
 
   mariadb-exporter:
-    image: prom/mysqld-exporter:v0.17.2
+    image: prom/mysqld-exporter:v0.21.0
     command: ["--mysqld.address=db:3306", "--mysqld.username=exporter", "--config.my-cnf=/dev/null"]
     environment:
       MYSQLD_EXPORTER_PASSWORD: ${MYSQLD_EXPORTER_PASSWORD:-exporter-local}
@@ -185,7 +181,7 @@ services:
       exporters:
 
   grafana:
-    image: grafana/grafana:12.1.1
+    image: grafana/grafana:13.3.2
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=admin

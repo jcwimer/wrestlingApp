@@ -1,19 +1,24 @@
 #!/bin/bash
+set -eo pipefail
 project_dir="$(dirname $( dirname $(readlink -f ${BASH_SOURCE[0]})))"
 COMPOSE="${project_dir}/bin/docker-compose"
 
+if ! ${COMPOSE} up --help | grep -q -- --wait-timeout; then
+  echo "Docker Compose with up --wait and --wait-timeout support is required" >&2
+  exit 1
+fi
+
 # Stop existing services
-${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml kill
+${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml stop
 
 # Build images
 ${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml build
 
 # Start the database service first and wait for it
 echo "Starting database service..."
-${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml up -d db
+${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml up -d --wait --wait-timeout 600 db
+${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb-check --user=root --all-databases --check-upgrade'
 ${COMPOSE} -f ${project_dir}/deploy/docker-compose-test.yml up -d otel-collector
-echo "Waiting for database to be ready..."
-sleep 15 # Adjust sleep time if needed
 
 # <<< Run migrations BEFORE starting the main services >>>
 echo "Making sure databases exist..."

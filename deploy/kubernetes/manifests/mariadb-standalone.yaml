@@ -50,9 +50,11 @@ spec:
         prometheus.io/scrape: "true"
     spec:
       containers:
-      - image: mariadb:10.3
+      - image: mariadb:10.11.20
         name: mariadb
         env:
+        - name: MARIADB_AUTO_UPGRADE
+          value: "1"
         - name: MARIADB_ROOT_PASSWORD
           valueFrom:
            secretKeyRef:
@@ -86,7 +88,7 @@ spec:
               - |
                 # Wait up to 60s for mysqld to be available
                 for i in $(seq 1 60); do
-                  if mysqladmin ping -uroot -p"$MARIADB_ROOT_PASSWORD" --silent; then
+                  if mariadb-admin ping -uroot -p"$MARIADB_ROOT_PASSWORD" --silent; then
                     echo "mysqld is up"
                     break
                   fi
@@ -97,81 +99,16 @@ spec:
 
                 # Create the replication user if it doesn't exist and grant replication privileges.
                 # Use CREATE USER IF NOT EXISTS so the command is idempotent.
-                mysql -uroot -p"$MARIADB_ROOT_PASSWORD" -e "CREATE USER IF NOT EXISTS '${REPLICATION_USER}'@'%' IDENTIFIED BY '${REPLICATION_PASSWORD}';" 2>/dev/null || true
-                mysql -uroot -p"$MARIADB_ROOT_PASSWORD" -e "GRANT REPLICATION SLAVE ON *.* TO '${REPLICATION_USER}'@'%';" 2>/dev/null || true
-                mysql -uroot -p"$MARIADB_ROOT_PASSWORD" -e "FLUSH PRIVILEGES;" 2>/dev/null || true
+                mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "CREATE USER IF NOT EXISTS '${REPLICATION_USER}'@'%' IDENTIFIED BY '${REPLICATION_PASSWORD}';" 2>/dev/null || true
+                mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "GRANT REPLICATION SLAVE ON *.* TO '${REPLICATION_USER}'@'%';" 2>/dev/null || true
+                mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "FLUSH PRIVILEGES;" 2>/dev/null || true
                 echo "Replication user ready (errors ignored to avoid blocking startup)"
         # resources:
         #   limits:
         #     memory: "512Mi"
         #   requests:
         #     memory: "256Mi"
-      - image: jcwimer/mariadb-rclone-backup-docker:10.3
-        name: mariadb-backup
-        env:
-        - name: DB_PASSWORD
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: dbpassword
-        - name: CRON_SCHEDULE
-          value: "*/5 * * * *"  # every 5 minutes
-        - name: DB_USERNAME
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: dbusername
-        - name: DB_HOST
-          value: "127.0.0.1"
-        - name: DAYS_TO_KEEP
-          value: "7"
-        - name: RCLONE_TYPE
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: rclone_type
-        - name: S3_ACCESS_ID
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: s3_access_id
-        - name: S3_ACCESS_KEY
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: s3_access_key
-        - name: S3_ENDPOINT
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: s3_endpoint
-        - name: S3_REGION
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: s3_region
-        - name: RCLONE_EXTRA_ARGS
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: rclone_extra_args
-        - name: RCLONE_PATH
-          valueFrom:
-           secretKeyRef:
-             name: wrestlingdev-secrets
-             key: rclone_path
-        volumeMounts:
-        - name: wrestlingdev-mariadb-persistent-storage
-          mountPath: /var/lib/mysql
-        - name: mysettings-config-volume
-          mountPath: /etc/mysql/mariadb.conf.d
-        # resources:
-        #   limits:
-        #     memory: "100Mi"
-        #   requests:
-        #     memory: "50Mi"
-        #     cpu: "0.1"
-      - image: prom/mysqld-exporter:v0.17.2
+      - image: prom/mysqld-exporter:v0.21.0
         name: mariadb-exporter
         ports:
         - containerPort: 9104

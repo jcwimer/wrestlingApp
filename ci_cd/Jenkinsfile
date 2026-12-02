@@ -122,7 +122,10 @@ ssh -T $SSH_OPTS debian@wrestlingdev-prod-dr.home.wimer.cloud << ENDSSH
 # apply base configs for my environment
 sudo kubectl apply -f https://raw.githubusercontent.com/jcwimer/wrestlingApp/master/deploy/kubernetes/manifests/wrestlingdev.yaml
 sudo kubectl apply -f https://raw.githubusercontent.com/jcwimer/wrestlingApp/master/deploy/kubernetes/manifests/telemetry.yaml
-sudo kubectl apply -f https://raw.githubusercontent.com/jcwimer/wrestlingApp/master/deploy/kubernetes/manifests/mariadb-replica.yaml
+sudo kubectl apply -f https://raw.githubusercontent.com/jcwimer/wrestlingApp/master/deploy/kubernetes/manifests/mariadb-replica.yaml || exit 1
+sudo kubectl rollout status statefulset/wrestlingdev-mariadb --timeout=600s || exit 1
+# backups are handled on the live instance at the moment with a custom script keeping this here for future use
+#sudo kubectl apply -f https://raw.githubusercontent.com/jcwimer/wrestlingApp/master/deploy/kubernetes/manifests/mariadb-backup.yaml || exit 1
 # database, ingress, and secrets are special in https://git.home.wimermedia.com/cody/homelab-manifests/src/branch/master/manifests/wrestlingdev
 
 # update app and worker images with new image hash

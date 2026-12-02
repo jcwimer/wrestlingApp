@@ -17,7 +17,7 @@ FROM base AS build
 RUN apk add --no-cache build-base mariadb-connector-c-dev openssl-dev pkgconf yaml-dev
 
 COPY Gemfile Gemfile.lock ./
-RUN gem install bundler --version 4.0.3 --no-document \
+RUN gem install bundler --version 4.1.1 --no-document \
     && bundle install --jobs 4 \
     && rm -rf /usr/local/bundle/cache /usr/local/bundle/ruby/*/cache
 

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -eo pipefail
 # This assumes prod.env exists in the folder where this is running
 
 echo Checking for external docker networks
@@ -26,6 +27,7 @@ wget -O nginx/nginx.conf ${githubraw_url}/deploy/nginx/nginx.conf
 wget -O nginx/nginx-entrypoint.sh ${githubraw_url}/deploy/nginx/nginx-entrypoint.sh
 wget -O mariadb/70-mysettings.cnf ${githubraw_url}/deploy/mariadb/70-mysettings-master.cnf
 wget -O otel-collector-config.yml ${githubraw_url}/deploy/otel-collector-config.yml
+wget -O jaeger-config.yml ${githubraw_url}/deploy/jaeger-config.yml
 wget -O prometheus.yml ${githubraw_url}/deploy/prometheus.yml
 wget -O mariadb/init-exporter.sh ${githubraw_url}/deploy/mariadb/init-exporter.sh
 wget -O grafana/provisioning/dashboards/dashboards.yml ${githubraw_url}/deploy/grafana/provisioning/dashboards/dashboards.yml
@@ -41,16 +43,21 @@ wget -O grafana/dashboards/rails-otel-slowlog-by-request.json ${githubraw_url}/d
 wget -O grafana/dashboards/rails-otel-slowlog-by-sql.json ${githubraw_url}/deploy/grafana/dashboards/rails-otel-slowlog-by-sql.json
 wget -O grafana/dashboards/node-exporter.json ${githubraw_url}/deploy/grafana/dashboards/node-exporter.json
 wget -O grafana/dashboards/mariadb-exporter.json ${githubraw_url}/deploy/grafana/dashboards/mariadb-exporter.json
+wget -O grafana/dashboards/action-cable.json ${githubraw_url}/deploy/grafana/dashboards/action-cable.json
 
 set -a
 . prod.env
 set +a
 : "${MYSQLD_EXPORTER_PASSWORD:?Set MYSQLD_EXPORTER_PASSWORD in prod.env}"
+if ! ${COMPOSE} up --help | grep -q -- --wait-timeout; then
+  echo "Docker Compose with up --wait and --wait-timeout support is required" >&2
+  exit 1
+fi
 ${COMPOSE} pull
 ${COMPOSE} down
 echo "Waiting for db to be up..."
-${COMPOSE} up -d wrestlingdev_db
-sleep 30s
+${COMPOSE} up -d --wait --wait-timeout 600 wrestlingdev_db
+${COMPOSE} exec -T wrestlingdev_db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mariadb-check --user=root --all-databases --check-upgrade'
 echo "Running database migrations..."
 ${COMPOSE} run --rm wrestlingdev bin/rails db:migrate
 ${COMPOSE} run --rm wrestlingdev bin/rails db:migrate:cache

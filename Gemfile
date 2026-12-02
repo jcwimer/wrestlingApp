@@ -85,4 +85,4 @@ group :development, :test do
 end
 
 gem "tailwindcss-rails", "~> 4.6"
-gem "tailwindcss-ruby", "4.3.3"
+gem "tailwindcss-ruby", "4.3.4"

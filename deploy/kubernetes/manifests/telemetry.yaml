@@ -72,7 +72,7 @@ spec:
     spec:
       containers:
       - name: otel-collector
-        image: otel/opentelemetry-collector-contrib:0.153.0
+        image: otel/opentelemetry-collector-contrib:0.166.0
         args:
           - --config=/etc/otelcol-contrib/config.yml
         ports:
@@ -128,6 +128,55 @@ spec:
     requests:
       storage: 15Gi
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jaeger-config
+  labels:
+    app: wrestlingdev
+    component: telemetry
+data:
+  config.yml: |
+    extensions:
+      jaeger_query:
+        http:
+          endpoint: 0.0.0.0:16686
+        storage:
+          traces: badger
+      jaeger_storage:
+        backends:
+          badger:
+            badger:
+              directories:
+                keys: /badger/keys
+                values: /badger/values
+              ephemeral: false
+              ttl:
+                spans: 168h
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      batch:
+
+    exporters:
+      jaeger_storage_exporter:
+        trace_storage: badger
+
+    service:
+      extensions: [jaeger_storage, jaeger_query]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [jaeger_storage_exporter]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -156,17 +205,9 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: jaeger
-        image: jaegertracing/all-in-one:1.62.0
+        image: jaegertracing/jaeger:2.20.0
         args:
-        - --badger.ephemeral=false
-        - --badger.directory-key=/badger/keys
-        - --badger.directory-value=/badger/values
-        - --badger.span-store-ttl=168h
-        env:
-        - name: SPAN_STORAGE_TYPE
-          value: badger
-        - name: COLLECTOR_OTLP_ENABLED
-          value: "true"
+        - --config=/etc/jaeger/config.yml
         ports:
         - containerPort: 16686
           name: ui
@@ -177,10 +218,17 @@ spec:
         volumeMounts:
         - name: jaeger-storage
           mountPath: /badger
+        - name: jaeger-config
+          mountPath: /etc/jaeger/config.yml
+          subPath: config.yml
+          readOnly: true
       volumes:
       - name: jaeger-storage
         persistentVolumeClaim:
           claimName: jaeger-pv-claim
+      - name: jaeger-config
+        configMap:
+          name: jaeger-config
 ---
 apiVersion: v1
 kind: Service
@@ -229,7 +277,7 @@ spec:
         effect: NoSchedule
       containers:
       - name: node-exporter
-        image: prom/node-exporter:v1.9.1
+        image: prom/node-exporter:v1.13.1
         args:
         - --path.rootfs=/host
         - --path.procfs=/host/proc
@@ -345,7 +393,7 @@ spec:
     spec:
       containers:
       - name: prometheus
-        image: prom/prometheus:v3.5.0
+        image: prom/prometheus:v3.16.0
         args:
           - --config.file=/etc/prometheus/prometheus.yml
           - --storage.tsdb.path=/prometheus
@@ -460,7 +508,7 @@ spec:
     spec:
       initContainers:
       - name: download-grafana-dashboards
-        image: alpine:3.20
+        image: alpine:3.24.4
         command:
         - sh
         - -c
@@ -468,6 +516,7 @@ spec:
           set -eu
           githubraw_url=https://raw.githubusercontent.com/jcwimer/wrestlingApp/refs/heads/master
           for dashboard in \
+            action-cable.json \
             node-exporter.json \
             mariadb-exporter.json \
             rails-otel-activejob.json \
@@ -487,7 +536,7 @@ spec:
           mountPath: /var/lib/grafana/dashboards
       containers:
       - name: grafana
-        image: grafana/grafana:12.1.1
+        image: grafana/grafana:13.3.2
         env:
         - name: GF_SECURITY_ADMIN_USER
           valueFrom:

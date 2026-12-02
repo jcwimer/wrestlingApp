@@ -9,7 +9,7 @@
 2. Fill out the ingress `deploy/kubernetes/manifests/ingress.yaml` because I own wrestlingdev.com not you. Put your own domain in there.
 3. Fill out the telemetry ingress hostnames in `deploy/kubernetes/manifests/telemetry.yaml` for Grafana and Jaeger.
 4. Run `kubectl apply -f deploy/kubernetes/secrets/`
-5. Apply either `mariadb-standalone.yaml` or `mariadb-replica.yaml`, not both; they define the same database resources. Apply the remaining files in `deploy/kubernetes/manifests/`, including `telemetry.yaml`.
+5. Apply either `mariadb-standalone.yaml` or `mariadb-replica.yaml`, not both; they define the same database resources. Wait for the database StatefulSet rollout, then apply `mariadb-backup.yaml`. Apply the other required manifests, including `telemetry.yaml`.
 
 ## What do I get?
 1. Wrestlingdev deployed with 2 replicas (HPA scales to 5).
@@ -23,8 +23,6 @@ Rails sends OTLP traces to `otel-collector:4318`. The collector exports traces t
 
 The Grafana deployment uses an init container to download dashboard JSON files from `deploy/grafana/dashboards` on the `master` branch into `/var/lib/grafana/dashboards`. Keep dashboard edits in `deploy/grafana/dashboards`; the Kubernetes manifest only keeps the datasource and dashboard provider provisioning config.
 
-Jaeger uses Badger storage on the `jaeger-pv-claim` PVC (15Gi requested from the default StorageClass) with seven-day retention (`--badger.span-store-ttl=168h`). Pod volume permissions allow Jaeger to run as UID 10001. Jaeger and Prometheus use `Recreate` deployments to avoid concurrent writers to their single-instance storage. Prometheus retains seven days (`--storage.tsdb.retention.time=7d`) on its existing 10Gi PVC. Retention cleanup is asynchronous; PVC capacity enforcement depends on the storage provisioner, so monitor free space.
-
 Node exporter runs as a DaemonSet with read-only host filesystem access and host PID visibility, but no host-network port. Its systemd and process collectors are enabled for the [Node Exporter Full dashboard (Grafana dashboard 1860)](https://grafana.com/grafana/dashboards/1860-node-exporter-full/). Prometheus discovers every node-exporter pod through its headless Service. MariaDB exporter is upgraded in both database variants and is scraped through the cluster-internal `mariadb-exporter:9104` Service. It continues using the existing `dbusername`/`dbpassword` Secret keys (currently root); no new credentials are required. Neither exporter has an Ingress or NodePort. The node and MariaDB dashboards are downloaded alongside the Rails dashboards; their JSON files must exist on `master` before deploying the updated Grafana manifest.
 
 Grafana uses the `grafana_admin_user` and `grafana_admin_password` values from `deploy/kubernetes/secrets/secrets.yaml`. Jaeger is protected with Traefik basic auth through the `wrestlingdev-jaeger-basic-auth` Secret. Generate the Jaeger value with `htpasswd -nbB admin 'your-password-here'` and put the full output in `stringData.users`.
@@ -35,6 +33,29 @@ The telemetry ingress defaults to:
 * Jaeger: `jaeger.wrestlingdev.com`
 
 If you deploy into a namespace other than `default`, update the Jaeger ingress middleware annotation from `default-wrestlingdev-jaeger-basic-auth@kubernetescrd` to match your namespace.
+
+## MariaDB backups
+
+`mariadb-backup.yaml` schedules one Job every five minutes. Its MariaDB init
+container takes and prepares a physical backup; only after success does the
+rclone container upload the compressed archive to S3. It reuses the existing
+database and S3 keys in `wrestlingdev-secrets`. A missing or invalid S3
+configuration fails the Job rather than silently skipping off-site backup.
+
+The backup Pod mounts the database PVC and must run on the same node as
+`wrestlingdev-mariadb-0`. The claim's `ReadWriteOnce` mode permits same-node Pod
+sharing only when supported by the storage driver; `ReadWriteOncePod` does not.
+Required pod affinity handles scheduling, but moving the database during a backup
+can interrupt it. The stock backup tool version must match the database version.
+
+Staging uses disk-backed `emptyDir`; allow enough node ephemeral storage for the
+uncompressed backup and compressed archive. Pod deletion loses staging data.
+Overlapping scheduled Jobs are forbidden, so backups taking longer than five
+minutes skip runs. Monitor Job failures and the age of the newest remote backup;
+the schedule alone does not guarantee a five-minute recovery point.
+
+When replacing the old sidecar, wait for the updated database StatefulSet to
+finish rolling out before enabling this CronJob. Jenkins performs that wait.
 
 ## How do I update the app?
 First, be sure your secrets.yaml has all envs up to date. Then, make sure you get all manifest changes
