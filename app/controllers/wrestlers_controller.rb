@@ -147,10 +147,10 @@ class WrestlersController < ApplicationController
     # @tournament = Tournament.find(@school.tournament.id)
     elsif params[:wrestler].present?
       if params[:wrestler]['school_id'].present?
-        @school = School.find(params.require(:wrestler).permit(:school_id)[:school_id])
+        @school = School.find(wrestler_params[:school_id])
         @school_permission_key = wrestler_params[:school_permission_key] if wrestler_params[:school_permission_key].present?
       else
-        @wrestler = Wrestler.find(params.require(:wrestler).permit(:id)[:id])
+        @wrestler = Wrestler.find(params.require(:wrestler)[:id])
         @school = @wrestler.school
       end
     elsif @wrestler
@@ -180,12 +180,12 @@ class WrestlersController < ApplicationController
       @school = School.find(params.require(:school))
     elsif params[:wrestler].present?
       if params[:wrestler]['school_id'].present?
-        @school = School.find(params.require(:wrestler).permit(:school_id)[:school_id])
+        @school = School.find(wrestler_params[:school_id])
       else
-        @wrestler = Wrestler.find(params.require(:wrestler).permit(:id)[:id])
+        @wrestler = Wrestler.find(params.require(:wrestler)[:id])
         @school = @wrestler.school
       end
-      @school_permission_key = wrestler_params[:school_permission_key] if wrestler_params[:school_permission_key].present?
+      @school_permission_key = params.dig(:wrestler, :school_permission_key).presence
     elsif @wrestler
       @school = @wrestler.school
     end

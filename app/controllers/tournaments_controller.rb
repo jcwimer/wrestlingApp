@@ -38,10 +38,10 @@ class TournamentsController < ApplicationController
   end
 
   def swap
-    @wrestler = Wrestler.find(params.require(:wrestler).permit(:original_id)[:original_id])
+    selections = params.require(:wrestler).permit(:original_id, :swap_id)
+    @wrestler = Wrestler.find(selections[:original_id])
     respond_to do |format|
-      if WrestlerServices::SwapWrestlers.new.swap_wrestlers_bracket_lines(params[:wrestler][:original_id],
-                                                                          params[:wrestler][:swap_id])
+      if WrestlerServices::SwapWrestlers.new.swap_wrestlers_bracket_lines(selections[:original_id], selections[:swap_id])
         format.html do
           redirect_to "/tournaments/#{@wrestler.tournament.id}/brackets/#{@wrestler.weight.id}",
                       notice: 'Wrestlers successfully swapped.'

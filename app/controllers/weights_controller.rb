@@ -121,7 +121,7 @@ class WeightsController < ApplicationController
     if params[:tournament]
       @tournament = Tournament.find(params.require(:tournament))
     elsif params[:weight]
-      @tournament = Tournament.find(params.require(:weight).permit(:tournament_id)[:tournament_id])
+      @tournament = Tournament.find(weight_params[:tournament_id])
     elsif @weight
       @tournament = @weight.tournament
     end
@@ -132,7 +132,7 @@ class WeightsController < ApplicationController
     if params[:tournament]
       @tournament = Tournament.find(params.require(:tournament))
     elsif params[:weight]
-      @tournament = Tournament.find(params.require(:weight).permit(:tournament_id)[:tournament_id])
+      @tournament = Tournament.find(weight_params[:tournament_id])
     elsif @weight
       @tournament = @weight.tournament
     end

@@ -122,7 +122,7 @@ class SchoolsController < ApplicationController
     if params[:tournament].present?
       @tournament = Tournament.find(params.require(:tournament))
     elsif params[:school].present?
-      @tournament = Tournament.find(params.require(:school).permit(:tournament_id)[:tournament_id])
+      @tournament = Tournament.find(school_params[:tournament_id])
     elsif @school
       @tournament = @school.tournament
     end

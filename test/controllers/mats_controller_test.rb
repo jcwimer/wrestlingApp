@@ -116,7 +116,7 @@ class MatsControllerTest < ActionController::TestCase
     get :show, params: { id: @mat.id }
     old_controller = @controller
     @controller = MatchesController.new
-    patch :update, params: { id: @match.id, match: { tournament_id: 1, mat_id: @mat.id } }
+    patch :update, params: { id: @match.id, match: { w1_stat: 'T3', w2_stat: 'E1' } }
     @controller = old_controller
   end
 
@@ -170,6 +170,31 @@ class MatsControllerTest < ActionController::TestCase
     sign_in_owner
     post_update
     assert_redirected_to tournament_path(@mat.tournament_id)
+  end
+
+  test 'editing a mat updates the existing record without creating another mat' do
+    sign_in_owner
+
+    assert_no_difference 'Mat.count' do
+      patch :update, params: { id: @mat.id, mat: { name: 'Renamed mat', tournament_id: @tournament.id } }
+    end
+
+    assert_redirected_to tournament_path(@tournament)
+    assert_equal 'Renamed mat', @mat.reload.name
+  end
+
+  test 'editing a mat cannot move it into a tournament the owner cannot manage' do
+    sign_in_owner
+    destination = tournaments(:two)
+    destination.update!(user: users(:two))
+
+    assert_no_difference 'Mat.count' do
+      patch :update, params: { id: @mat.id, mat: { name: 'Moved mat', tournament_id: destination.id } }
+    end
+
+    assert_redirected_to '/static_pages/not_allowed'
+    assert_equal @tournament.id, @mat.reload.tournament_id
+    assert_not_equal 'Moved mat', @mat.name
   end
 
   test 'logged in tournament delegate should post update mat' do
@@ -605,7 +630,7 @@ class MatsControllerTest < ActionController::TestCase
     # Submit the match
     old_controller = @controller
     @controller = MatchesController.new
-    patch :update, params: { id: @match.id, match: { tournament_id: 1, mat_id: @mat.id } }
+    patch :update, params: { id: @match.id, match: { w1_stat: 'T3', w2_stat: 'E1' } }
     @controller = old_controller
 
     # Assert the redirect

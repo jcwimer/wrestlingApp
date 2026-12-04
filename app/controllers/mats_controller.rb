@@ -89,6 +89,9 @@ class MatsController < ApplicationController
   # PATCH/PUT /mats/1.json
   def update
     @tournament = Tournament.find(@mat.tournament_id)
+    if mat_params[:tournament_id].present? && mat_params[:tournament_id].to_s != @mat.tournament_id.to_s
+      authorize! :manage, Tournament.find(mat_params[:tournament_id])
+    end
     respond_to do |format|
       if @mat.update(mat_params)
         format.html { redirect_to @tournament, notice: 'Mat was successfully updated.' }
@@ -124,13 +127,12 @@ class MatsController < ApplicationController
   end
 
   def check_access
-    if params[:tournament]
+    if @mat
+      @tournament = @mat.tournament
+    elsif params[:tournament]
       @tournament = Tournament.find(params.require(:tournament))
     elsif params[:mat]
-      @mat = Mat.new(mat_params)
-      @tournament = Tournament.find(@mat.tournament_id)
-    elsif @mat
-      @tournament = @mat.tournament
+      @tournament = Tournament.find(mat_params[:tournament_id])
     end
     authorize! :manage, @tournament
   end

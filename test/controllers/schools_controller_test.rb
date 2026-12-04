@@ -23,7 +23,19 @@ class SchoolsControllerTest < ActionController::TestCase
     assert_difference 'School.count' do
       post :create, params: { school: { name: 'New School', tournament_id: @tournament.id, email: ' COACH@Example.com ' } }
     end
+    assert_redirected_to tournament_path(@tournament)
     assert_equal 'coach@example.com', @tournament.schools.find_by!(name: 'New School').email
+  end
+
+  test 'invalid coach email on creation displays validation errors without creating a school' do
+    sign_in_owner
+
+    assert_no_difference 'School.count' do
+      post :create, params: { school: { name: 'New School', tournament_id: @tournament.id, email: 'invalid-email' } }
+    end
+
+    assert_template :new
+    assert_select '#error_explanation', text: /Email is invalid/
   end
 
   test 'school permission form preserves its key and lets a coach update their email' do

@@ -145,6 +145,36 @@ class WeightsControllerTest < ActionController::TestCase
     assert_redirected_to tournament_path(@weight.tournament_id)
   end
 
+  test 'tournament owner can create a weight with full form parameters' do
+    sign_in_owner
+
+    assert_difference('Weight.count') do
+      post :create, params: { weight: { max: '60000', tournament_id: @tournament.id } }
+    end
+
+    assert_redirected_to tournament_path(@tournament)
+    weight = @tournament.weights.find_by!(max: 60_000)
+    assert_equal @tournament.id, weight.tournament_id
+  end
+
+  test 'tournament owner can update a weight with full form parameters' do
+    sign_in_owner
+
+    patch :update, params: { id: @weight.id, weight: { max: '60000', tournament_id: @tournament.id } }
+
+    assert_redirected_to tournament_path(@tournament)
+    assert_equal 60_000, @weight.reload.max
+    assert_equal @tournament.id, @weight.tournament_id
+  end
+
+  test 'tournament owner can read a weight with full form parameters' do
+    sign_in_owner
+
+    get :show, params: { id: @weight.id, weight: { max: @weight.max, tournament_id: @tournament.id } }
+
+    assert_response :success
+  end
+
   test 'logged in tournament delegate can create a new weight' do
     sign_in_tournament_delegate
     new

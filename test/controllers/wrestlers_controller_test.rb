@@ -18,6 +18,24 @@ class WrestlersControllerTest < ActionController::TestCase
     post :create, params: { wrestler: { name: 'Testaasdf', weight_id: 1, school_id: 1 } }
   end
 
+  def full_form_attributes
+    {
+      name: 'Full Form Wrestler', school_id: @school.id, weight_id: @wrestler.weight_id,
+      season_win: '12', season_loss: '3', criteria: 'District qualifier',
+      extra: '1', auto_medical_forfeit: '0'
+    }
+  end
+
+  def assert_full_form_wrestler_persisted
+    wrestler = @school.wrestlers.find_by!(name: 'Full Form Wrestler')
+    assert_equal @wrestler.weight_id, wrestler.weight_id
+    assert_equal 12, wrestler.season_win
+    assert_equal 3, wrestler.season_loss
+    assert_equal 'District qualifier', wrestler.criteria
+    assert_predicate wrestler, :extra?
+    assert_not_predicate wrestler, :auto_medical_forfeit?
+  end
+
   def new
     get :new, params: { school: 1 }
   end
@@ -181,6 +199,52 @@ class WrestlersControllerTest < ActionController::TestCase
     success
     create
     assert_redirected_to school_path(@school.id)
+  end
+
+  test 'tournament owner can create a wrestler with full form parameters' do
+    sign_in_owner
+
+    assert_difference('Wrestler.count') do
+      post :create, params: { wrestler: full_form_attributes }
+    end
+
+    assert_redirected_to school_path(@school)
+    assert_full_form_wrestler_persisted
+  end
+
+  test 'school permission key can create a wrestler with full form parameters' do
+    assert_difference('Wrestler.count') do
+      post :create, params: { wrestler: full_form_attributes.merge(school_permission_key: @school.permission_key) }
+    end
+
+    assert_redirected_to school_path(@school, school_permission_key: @school.permission_key)
+    assert_full_form_wrestler_persisted
+  end
+
+  test 'school permission key can read a wrestler with full form parameters' do
+    @tournament.update!(is_public: false)
+
+    get :show, params: { id: @wrestler.id,
+                         wrestler: full_form_attributes.merge(school_permission_key: @school.permission_key) }
+
+    assert_response :success
+  end
+
+  test 'school permission key can read a wrestler using nested id and sibling parameters' do
+    @tournament.update!(is_public: false)
+
+    get :show, params: { id: @wrestler.id,
+                         wrestler: { id: @wrestler.id, name: @wrestler.name, school_permission_key: @school.permission_key } }
+
+    assert_response :success
+  end
+
+  test 'tournament owner can open new wrestler using nested id and sibling parameters' do
+    sign_in_owner
+
+    get :new, params: { wrestler: { id: @wrestler.id, name: @wrestler.name } }
+
+    assert_response :success
   end
 
   test 'logged in tournament delegate can create a new wrestler' do

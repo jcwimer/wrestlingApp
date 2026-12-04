@@ -16,12 +16,12 @@ class MatchesControllerTest < ActionController::TestCase
   end
 
   def post_update
-    patch :update, params: { id: @match.id, match: { tournament_id: 1, mat_id: 1 } }
+    patch :update, params: { id: @match.id, match: { w1_stat: 'T3', w2_stat: 'E1' } }
   end
 
   def post_update_from_match_edit
     get :edit, params: { id: @match.id }
-    patch :update, params: { id: @match.id, match: { tournament_id: 1, mat_id: 1 } }
+    patch :update, params: { id: @match.id, match: { w1: @match.w1, w2: @match.w2 } }
   end
 
   def get_edit
@@ -31,7 +31,7 @@ class MatchesControllerTest < ActionController::TestCase
   def post_update_from_match_stat
     @request.env['HTTP_REFERER'] = "/tournaments/#{@tournament.id}/matches"
     get :stat, params: { id: @match.id }
-    patch :update, params: { id: @match.id, match: { tournament_id: 1, mat_id: 1 } }
+    patch :update, params: { id: @match.id, match: { w1_stat: 'T3', w2_stat: 'E1' } }
   end
 
   def get_stat
