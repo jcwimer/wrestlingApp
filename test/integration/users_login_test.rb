@@ -27,6 +27,7 @@ class UsersLoginTest < ActionDispatch::IntegrationTest
          headers: { 'Accept' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml' }
 
     assert_response :unprocessable_content
+    assert_equal 'text/html', response.media_type
     assert_nil session[:user_id]
     assert_select '#alert[role=alert]', text: %r{Invalid email/password combination}
     assert_select 'form[action=?] input[type=submit]', login_path
@@ -34,6 +35,21 @@ class UsersLoginTest < ActionDispatch::IntegrationTest
     get login_path
     assert_response :success
     assert_select '#alert', count: 0
+  end
+
+  test 'malformed email can be submitted to display the login error' do
+    get login_path
+    assert_select 'form[action=?][novalidate] input[type=email]', login_path
+
+    post login_path,
+         params: { session: { email: 'not-an-email', password: 'wrong-password' } },
+         headers: { 'Accept' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml' }
+
+    assert_response :unprocessable_content
+    assert_equal 'text/html', response.media_type
+    assert_nil session[:user_id]
+    assert_select '#alert[role=alert]', text: %r{Invalid email/password combination}
+    assert_select 'form[action=?][novalidate] input[type=submit]', login_path
   end
 
   test 'login with valid information followed by logout' do

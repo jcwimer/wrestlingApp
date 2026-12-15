@@ -13,8 +13,13 @@ class User < ApplicationRecord
   has_secure_password
 
   # Add validations that were handled by Devise
+  normalizes :email, with: ->(email) { email.strip.downcase }
+
   validates :email, presence: true, uniqueness: { case_sensitive: false }
-  validates :password, length: { minimum: 6 }, allow_nil: true
+  validates :email, format: { with: URI::MailTo::EMAIL_REGEXP }, allow_blank: true,
+                    if: -> { new_record? || will_save_change_to_email? }
+  validates :password, presence: true, length: { minimum: 6 }, allow_nil: true
+  validates :password_confirmation, presence: true, if: -> { password.present? }
 
   # These are the Devise modules we were using:
   # devise :database_authenticatable, :registerable,

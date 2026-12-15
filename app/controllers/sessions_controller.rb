@@ -4,8 +4,10 @@ class SessionsController < ApplicationController
   def new; end
 
   def create
-    user = User.find_by(email: params[:session][:email].downcase)
-    if user&.authenticate(params[:session][:password])
+    email = params.dig(:session, :email).to_s.strip.downcase
+    password = params.dig(:session, :password).to_s
+    user = User.find_by(email: email)
+    if password.present? && user&.authenticate(password)
       session[:user_id] = user.id
       redirect_to root_path, notice: 'Logged in successfully'
     else

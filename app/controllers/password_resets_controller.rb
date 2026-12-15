@@ -10,33 +10,34 @@ class PasswordResetsController < ApplicationController
   def edit; end
 
   def create
-    @user = User.find_by(email: params[:password_reset][:email].downcase)
+    email = (params[:password_reset].presence || {})[:email].to_s.strip.downcase
+    @user = User.find_by(email: email) if email.present?
     if @user
       @user.create_reset_digest
       @user.send_password_reset_email
       redirect_to root_url, notice: 'Email sent with password reset instructions'
     else
       flash.now[:alert] = 'Email address not found'
-      render 'new'
+      render 'new', status: :unprocessable_content
     end
   end
 
   def update
-    if params[:user][:password].empty?
+    if user_params[:password].blank?
       @user.errors.add(:password, "can't be empty")
-      render 'edit'
+      render 'edit', status: :unprocessable_content
     elsif @user.update(user_params)
       session[:user_id] = @user.id
       redirect_to root_url, notice: 'Password has been reset'
     else
-      render 'edit'
+      render 'edit', status: :unprocessable_content
     end
   end
 
   private
 
   def user_params
-    params.require(:user).permit(:password, :password_confirmation)
+    (params[:user].presence || ActionController::Parameters.new).permit(:password, :password_confirmation)
   end
 
   def load_user

@@ -1115,7 +1115,7 @@ class TournamentsControllerTest < ActionController::TestCase
   test 'delegate page renders created tournament delegate in html' do
     user = User.create!(
       email: "tournament_delegate_render_#{SecureRandom.hex(4)}@example.com",
-      password: 'password'
+      password: 'password', password_confirmation: 'password'
     )
     TournamentDelegate.create!(tournament_id: @tournament.id, user_id: user.id)
 
@@ -1128,7 +1128,7 @@ class TournamentsControllerTest < ActionController::TestCase
   test 'school_delegate page renders created school delegate in html' do
     user = User.create!(
       email: "school_delegate_render_#{SecureRandom.hex(4)}@example.com",
-      password: 'password'
+      password: 'password', password_confirmation: 'password'
     )
     SchoolDelegate.create!(school_id: @school.id, user_id: user.id)
 

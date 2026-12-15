@@ -4,7 +4,7 @@
   <div class="tw:w-full tw:px-[15px] tw:md:w-1/2 tw:md:ml-[25%]">
     <%= form_with(model: @user, url: signup_path, local: true) do |f| %>
       <% if @user.errors.any? %>
-        <div class="error_explanation">
+        <div class="error_explanation" role="alert">
           <div class="alert alert-danger">
             The form contains <%= pluralize(@user.errors.count, "error") %>.
           </div>
