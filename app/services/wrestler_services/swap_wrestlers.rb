@@ -2,53 +2,60 @@
 
 module WrestlerServices
   class SwapWrestlers
-    attr_accessor :wrestler1_id, :wrestler2_id
+    class SwapError < StandardError; end
 
-    def swap_wrestlers_bracket_lines(wrestler1_id, wrestler2_id)
-      w1 = Wrestler.find(wrestler1_id)
-      w2 = Wrestler.find(wrestler2_id)
-      w1_matches = w1.all_matches
-      w2_matches = w2.all_matches
+    attr_reader :weight, :error
 
-      # placeholder guy for w1
-      w3 = Wrestler.new
-      w3.weight_id = w1.weight_id
-      w3.original_seed = w1.original_seed
-      w3.bracket_line = w1.bracket_line
-      w3.pool = w1.pool
-
-      # placeholder guy for w2
-      w4 = Wrestler.new
-      w4.weight_id = w2.weight_id
-      w4.original_seed = w2.original_seed
-      w4.bracket_line = w2.bracket_line
-      w4.pool = w2.pool
-
-      # swap w4 line and pool to w1
-      w1.bracket_line = w4.bracket_line
-      w1.pool = w4.pool
-
-      # swap w3 line and pool to w2
-      w2.bracket_line = w3.bracket_line
-      w2.pool = w3.pool
-
-      # Swap matches
-      swap_wrestler_matches(w1_matches, w1.id, w2.id)
-      swap_wrestler_matches(w2_matches, w2.id, w1.id)
-
-      w1.save
-      w2.save
+    def initialize(weight: nil, tournament: nil)
+      @scope_weight = weight
+      @tournament = tournament
     end
 
-    def swap_wrestler_matches(matches_to_swap, from_id, to_id)
-      matches_to_swap.each do |m|
-        if m.w1 == from_id
-          m.w1 = to_id
-        elsif m.w2 == from_id
-          m.w2 = to_id
-        end
-        m.winner_id = to_id if m.winner_id == from_id
-        m.save
+    def swap_wrestlers_bracket_lines(wrestler1_id, wrestler2_id)
+      @error = nil
+      @weight = nil
+      ids = [wrestler1_id, wrestler2_id].map { |id| id.to_s[/\A[1-9]\d*\z/]&.to_i }
+      raise SwapError, 'Select two different wrestlers to swap.' if ids.any?(&:nil?) || ids.uniq.one?
+
+      scope = @tournament ? @tournament.wrestlers : Wrestler.all
+      weight = @scope_weight || scope.find_by(id: ids.first)&.weight
+      raise SwapError, 'Both wrestlers must belong to the same weight class in this tournament.' unless weight
+
+      @weight = weight
+      weight.with_bracket_edit_lock do |matches|
+        raise SwapError, 'The weight class no longer belongs to this tournament.' if @tournament && weight.tournament_id != @tournament.id
+
+        wrestlers = weight.wrestlers.where(id: ids).order(:id).lock.to_a
+        raise SwapError, 'Both wrestlers must belong to the same weight class in this tournament.' unless wrestlers.size == 2
+        raise SwapError, 'Bracket edits are locked after the first non-BYE result in this weight class.' if weight.bracket_edits_locked?(matches)
+
+        swap(wrestlers, matches)
+      end
+      true
+    rescue SwapError, ActiveRecord::RecordInvalid => e
+      @error = e.message
+      false
+    end
+
+    private
+
+    def swap(wrestlers, matches)
+      first, second = wrestlers
+      bracket_lines = wrestlers.map(&:bracket_line).reverse
+      pools = wrestlers.map(&:pool).reverse
+      replacements = { first.id => second.id, second.id => first.id }
+
+      matches.each do |match|
+        next unless replacements.key?(match.w1) || replacements.key?(match.w2)
+
+        match.update!(
+          w1: replacements.fetch(match.w1, match.w1),
+          w2: replacements.fetch(match.w2, match.w2),
+          winner_id: replacements.fetch(match.winner_id, match.winner_id)
+        )
+      end
+      wrestlers.each_with_index do |wrestler, index|
+        wrestler.update!(bracket_line: bracket_lines[index], pool: pools[index])
       end
     end
   end

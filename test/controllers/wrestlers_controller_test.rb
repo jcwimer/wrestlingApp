@@ -48,6 +48,11 @@ class WrestlersControllerTest < ActionController::TestCase
     post :update_pool, params: { wrestler: { id: @wrestler.id, pool: pool } }
   end
 
+  def set_up_pool_move
+    @wrestler.weight.wrestlers.last.update!(pool: 2)
+    2.times { |index| @wrestler.weight.wrestlers.create!(name: "Pool Wrestler #{index}", school: @school, pool: 2) }
+  end
+
   def destroy
     delete :destroy, params: { id: @wrestler.id }
   end
@@ -159,6 +164,7 @@ class WrestlersControllerTest < ActionController::TestCase
 
   test 'tournament owner can move wrestler to another pool' do
     sign_in_owner
+    set_up_pool_move
 
     post_update_pool
 
@@ -168,6 +174,7 @@ class WrestlersControllerTest < ActionController::TestCase
 
   test 'tournament delegate can move wrestler to another pool' do
     sign_in_tournament_delegate
+    set_up_pool_move
 
     post_update_pool
 
@@ -177,6 +184,7 @@ class WrestlersControllerTest < ActionController::TestCase
 
   test 'school delegate cannot move wrestler to another pool' do
     sign_in_school_delegate
+    set_up_pool_move
 
     post_update_pool
 
@@ -186,11 +194,55 @@ class WrestlersControllerTest < ActionController::TestCase
 
   test 'unrelated user cannot move wrestler to another pool' do
     sign_in_non_owner
+    set_up_pool_move
 
     post_update_pool
 
     redirect
     assert_equal 1, @wrestler.reload.pool
+  end
+
+  test 'pool moves reject blank, malformed, out of range and current pools' do
+    sign_in_owner
+    set_up_pool_move
+
+    ['', '2junk', 0, 3, 1].each do |destination|
+      assert_no_changes -> { @wrestler.reload.pool } do
+        post_update_pool(pool: destination)
+        assert_redirected_to weight_path(@wrestler.weight)
+        assert_match(/select a different pool/i, flash[:alert])
+      end
+    end
+  end
+
+  test 'pool moves reject a full destination' do
+    sign_in_owner
+    set_up_pool_move
+    @wrestler.weight.wrestlers.create!(name: 'Fourth wrestler in pool 2', school: @school, pool: 2)
+
+    assert_no_changes -> { @wrestler.reload.pool } do
+      post_update_pool
+      assert_match(/select a different pool/i, flash[:alert])
+    end
+  end
+
+  test 'pool moves are allowed after BYEs and lock after a non-bye result in the same weight' do
+    sign_in_owner
+    set_up_pool_move
+    other_weight_match = @tournament.matches.where.not(weight_id: @wrestler.weight_id).where.not(w1: nil).first!
+    other_weight_match.update!(finished: 1, winner_id: other_weight_match.w1, win_type: 'Decision', score: '2-0')
+    @wrestler.weight.matches.create!(tournament: @tournament, bracket_position: 'Pool', w1: @wrestler.id,
+                                     loser2_name: 'BYE', finished: 1, winner_id: @wrestler.id, win_type: 'BYE', score: '')
+    post_update_pool
+    assert_equal 2, @wrestler.reload.pool
+
+    match = @wrestler.weight.matches.find_by!(bout_number: 1000)
+    match.update!(finished: 1, winner_id: match.w1, win_type: 'Decision', score: '2-0')
+
+    assert_no_changes -> { @wrestler.reload.pool } do
+      post_update_pool(pool: 1)
+      assert_match(/bracket edits are locked/i, flash[:alert])
+    end
   end
 
   test 'logged in tournament owner can create a new wrestler' do

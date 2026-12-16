@@ -25,7 +25,7 @@ class MatQueueOperation
     end
   end
 
-  def remove(match_id)
+  def remove(match_id, exclude_from_refill: false)
     affected_ids = mats_containing(match_id).pluck(:id)
     if affected_ids.empty?
       Match.where(id: match_id).update_all(mat_id: nil)
@@ -35,7 +35,7 @@ class MatQueueOperation
     apply_queue_changes(affected_ids) do |mats|
       mats.each { |mat| collapse(mat, match_id) }
       set_match_mat(match_id, nil)
-      fill(mats)
+      fill(mats, excluding_match_id: (match_id if exclude_from_refill))
     end
   end
 
@@ -177,8 +177,10 @@ class MatQueueOperation
     Match.where(id: match_id).update_all(mat_id: mat_id) if match_id
   end
 
-  def fill(mats)
-    available = Mat.assignable_matches_for(@tournament.id).to_a
+  def fill(mats, excluding_match_id: nil)
+    available = Mat.assignable_matches_for(@tournament.id)
+    available = available.where.not(id: excluding_match_id) if excluding_match_id
+    available = available.to_a
     changed = false
     (1..4).each do |position|
       mats.each do |mat|

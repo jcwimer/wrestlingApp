@@ -235,6 +235,41 @@ class WeightsControllerTest < ActionController::TestCase
     assert_redirected_to tournament_path(@tournament.id)
   end
 
+  test 'get pool placement persists the order after a corrected result in a locked weight' do
+    sign_in_owner
+    weight = @tournament.weights.create!(max: 999)
+    school = @tournament.schools.first
+    first = weight.wrestlers.create!(name: 'First wrestler', school:, pool: 1)
+    second = weight.wrestlers.create!(name: 'Second wrestler', school:, pool: 1)
+    match = weight.matches.create!(tournament: @tournament, bracket_position: 'Pool', bout_number: 1, round: 1,
+                                   w1: first.id, w2: second.id, finished: 1, winner_id: first.id,
+                                   win_type: 'Decision', score: '2-0')
+    assert_predicate weight, :bracket_edits_locked?
+
+    post :pool_order, params: { id: weight.id, pool_to_order: 1 }
+    assert_redirected_to tournament_path(@tournament)
+    assert_equal [1, 2], [first.reload.pool_placement, second.reload.pool_placement]
+
+    match.update!(winner_id: second.id, score: '3-0')
+    post :pool_order, params: { id: weight.id, pool_to_order: 1 }
+    assert_redirected_to tournament_path(@tournament)
+    assert_equal [2, 1], [first.reload.pool_placement, second.reload.pool_placement]
+  end
+
+  test 'get pool placement rejects invalid and unfinished pools without changing placements' do
+    sign_in_owner
+
+    ['', '1junk', '0', '99'].each do |pool|
+      assert_no_changes -> { @weight.wrestlers.reload.pluck(:pool_placement) } do
+        post :pool_order, params: { id: @weight.id, pool_to_order: pool }
+        assert_redirected_to tournament_path(@tournament)
+        assert_match(/select a valid pool/i, flash[:alert])
+      end
+    end
+    get_pool_order
+    assert_match(/still has matches to finish/i, flash[:alert])
+  end
+
   test 'logged in user not tournament owner cannot calculate a pool' do
     sign_in_non_owner
     get_pool_order

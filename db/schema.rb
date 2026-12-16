@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_27_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
   create_table "mat_assignment_rules", force: :cascade do |t|
     t.string "bracket_positions"
     t.datetime "created_at", null: false
@@ -92,7 +92,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_27_120000) do
 
   create_table "teampointadjusts", force: :cascade do |t|
     t.datetime "created_at", precision: nil, null: false
-    t.integer "points"
+    t.decimal "points", precision: 15, scale: 1
     t.bigint "school_id"
     t.datetime "updated_at", precision: nil, null: false
     t.bigint "wrestler_id"
@@ -191,7 +191,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_27_120000) do
     t.string "criteria"
     t.boolean "extra"
     t.string "name"
-    t.decimal "offical_weight"
+    t.decimal "offical_weight", precision: 15, scale: 1
     t.integer "original_seed"
     t.integer "pool"
     t.integer "pool_placement"

@@ -4,6 +4,7 @@ class MatAssignmentRulesController < ApplicationController
   before_action :set_tournament
   before_action :check_access_manage
   before_action :set_mat_assignment_rule, only: %i[edit update destroy]
+  before_action :load_form_data, only: %i[new edit create update]
 
   def index
     @mat_assignment_rules = @tournament.mat_assignment_rules.includes(:mat)
@@ -12,31 +13,25 @@ class MatAssignmentRulesController < ApplicationController
 
   def new
     @mat_assignment_rule = @tournament.mat_assignment_rules.build
-    load_form_data
   end
 
-  def edit
-    load_form_data
-  end
+  def edit; end
 
   def create
-    @mat_assignment_rule = @tournament.mat_assignment_rules.build(mat_assignment_rule_params)
-    load_form_data
+    @mat_assignment_rule = @tournament.mat_assignment_rules.build
 
-    if @mat_assignment_rule.save
+    if save_rule
       redirect_to tournament_mat_assignment_rules_path(@tournament), notice: 'Mat assignment rule created successfully.'
     else
-      render :new
+      render :new, status: :unprocessable_content
     end
   end
 
   def update
-    load_form_data
-
-    if @mat_assignment_rule.update(mat_assignment_rule_params)
+    if save_rule
       redirect_to tournament_mat_assignment_rules_path(@tournament), notice: 'Mat assignment rule updated successfully.'
     else
-      render :edit
+      render :edit, status: :unprocessable_content
     end
   end
 
@@ -60,22 +55,34 @@ class MatAssignmentRulesController < ApplicationController
     authorize! :manage, @tournament
   end
 
-  def mat_assignment_rule_params
-    params[:mat_assignment_rule][:weight_classes] ||= []
-    params[:mat_assignment_rule][:bracket_positions] ||= []
-    params[:mat_assignment_rule][:rounds] ||= []
+  def save_rule
+    submitted = params[:mat_assignment_rule]
+    submitted = ActionController::Parameters.new unless submitted.is_a?(ActionController::Parameters)
+    permitted = submitted.permit(:mat_id, weight_classes: [], bracket_positions: [], rounds: [])
+    @mat_assignment_rule.mat_id = permitted[:mat_id]
 
-    params.require(:mat_assignment_rule).permit(:mat_id, weight_classes: [], bracket_positions: [],
-                                                         rounds: []).tap do |whitelisted|
-      whitelisted[:weight_classes] = Array(whitelisted[:weight_classes]).map(&:to_i)
-      whitelisted[:rounds] = Array(whitelisted[:rounds]).map(&:to_i)
-      whitelisted[:bracket_positions] = Array(whitelisted[:bracket_positions])
+    invalid_filters = filter_options.filter_map do |field, options|
+      selections = Array(permitted[field]).compact_blank.map(&:to_s)
+      available = selections & options.map(&:to_s)
+      @mat_assignment_rule.public_send("#{field}=", available)
+      field if (submitted[field].present? && permitted[field].nil?) || (selections - available).any?
     end
+
+    return @mat_assignment_rule.save if invalid_filters.empty?
+
+    @mat_assignment_rule.valid?
+    invalid_filters.each { |field| @mat_assignment_rule.errors.add(field, 'include unavailable options') }
+    false
+  end
+
+  def filter_options
+    { weight_classes: @available_weights.map(&:id), bracket_positions: @unique_bracket_positions, rounds: @unique_rounds }
   end
 
   def load_form_data
     @available_mats = @tournament.mats
-    @unique_bracket_positions = @tournament.matches.select(:bracket_position).distinct.pluck(:bracket_position)
-    @unique_rounds = @tournament.matches.select(:round).distinct.pluck(:round)
+    @available_weights = @tournament.weights.order(:max)
+    @unique_bracket_positions = @tournament.matches.distinct.pluck(:bracket_position).compact_blank
+    @unique_rounds = @tournament.matches.distinct.pluck(:round).compact
   end
 end

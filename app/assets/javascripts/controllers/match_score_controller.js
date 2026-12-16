@@ -1,5 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 
+const POINT_WIN_TYPES = ["Decision", "Major", "Tech Fall"]
+const WHOLE_POINTS = /^[0-9]+$/
+const PIN_TIME = /^[0-9]{1,2}:[0-5][0-9]$/
+
 export default class extends Controller {
   static targets = [
     "winType", "overtimeSelect", "winnerSelect", "submitButton", "dynamicScoreInput",
@@ -12,11 +16,11 @@ export default class extends Controller {
     pinMinutes: { type: String, default: "0" },
     pinSeconds: { type: String, default: "00" },
     manualOverride: { type: Boolean, default: false },
-    finished: { type: Boolean, default: false }
+    finished: { type: Boolean, default: false },
+    doubleBye: { type: Boolean, default: false }
   }
 
   connect() {
-    console.log("Match score controller connected")
     this.boundMarkManualOverride = this.markManualOverride.bind(this)
     this.element.addEventListener("input", this.boundMarkManualOverride)
     this.element.addEventListener("change", this.boundMarkManualOverride)
@@ -75,7 +79,7 @@ export default class extends Controller {
       })
       
       this.updatePinTimeScore()
-    } else if (["Decision", "Major", "Tech Fall"].includes(winType)) {
+    } else if (POINT_WIN_TYPES.includes(winType)) {
       this.pinTimeTipTarget.style.display = "none"
       
       const winnerScoreInput = this.createTextInput(
@@ -101,13 +105,13 @@ export default class extends Controller {
       
       // Add event listeners to the new inputs
       winnerInput.addEventListener("input", (event) => {
-        this.winnerScoreValue = event.target.value || "0"
+        this.winnerScoreValue = event.target.value
         this.updatePointScore()
         this.validateForm()
       })
       
       loserInput.addEventListener("input", (event) => {
-        this.loserScoreValue = event.target.value || "0"
+        this.loserScoreValue = event.target.value
         this.updatePointScore()
         this.validateForm()
       })
@@ -206,92 +210,58 @@ export default class extends Controller {
     const secondInput = this.dynamicScoreInputTarget.querySelector("#seconds")
     
     if (minuteInput && secondInput) {
-      const minutes = (minuteInput.value || "0").padStart(2, "0")
-      const seconds = (secondInput.value || "0").padStart(2, "0")
-      this.finalScoreFieldTarget.value = `${minutes}:${seconds}`
-      
-      // Validate after updating pin time
-      this.validateForm()
+      this.pinMinutesValue = minuteInput.value
+      this.pinSecondsValue = secondInput.value
+      this.finalScoreFieldTarget.value = this.pinMinutesValue && this.pinSecondsValue
+        ? `${this.pinMinutesValue.padStart(2, "0")}:${this.pinSecondsValue.padStart(2, "0")}`
+        : ""
     }
   }
 
   updatePointScore() {
-    const winnerScore = this.winnerScoreValue || "0"
-    const loserScore = this.loserScoreValue || "0"
-    this.finalScoreFieldTarget.value = `${winnerScore}-${loserScore}`
-    
-    // Validate immediately after updating scores
-    this.validateForm()
+    this.finalScoreFieldTarget.value = `${this.winnerScoreValue}-${this.loserScoreValue}`
   }
 
   validateForm() {
     const winType = this.winTypeTarget.value
-    const winner = this.winnerSelectTarget?.value
-    let isValid = true
-    let alertMessage = ""
-    let winTypeShouldBe = "Decision"
+    const errors = []
 
-    // Clear previous validation messages
-    this.validationAlertsTarget.innerHTML = ""
-    this.validationAlertsTarget.style.display = "none"
-    this.validationAlertsTarget.classList.remove("alert", "alert-danger", "p-3")
-
-    if (["Decision", "Major", "Tech Fall"].includes(winType)) {
-      // Get scores and ensure they're valid numbers
-      const winnerScore = parseInt(this.winnerScoreValue || "0", 10)
-      const loserScore = parseInt(this.loserScoreValue || "0", 10)
-      
-      console.log(`Validating scores: winner=${winnerScore}, loser=${loserScore}, type=${winType}`)
-      
-      // Check if winner score > loser score
-      if (winnerScore <= loserScore) {
-        isValid = false
-        alertMessage += "<strong>Error:</strong> Winner's score must be higher than loser's score.<br>"
-      } else {
-        // Calculate score difference and determine correct win type
-        const scoreDifference = winnerScore - loserScore
-        
-        if (scoreDifference < 8) {
-          winTypeShouldBe = "Decision"
-        } else if (scoreDifference >= 8 && scoreDifference < 15) {
-          winTypeShouldBe = "Major"
-        } else if (scoreDifference >= 15) {
-          winTypeShouldBe = "Tech Fall"
-        }
-        
-        // Check if selected win type matches the correct one based on score difference
-        if (winTypeShouldBe !== winType) {
-          isValid = false
-          alertMessage += `
-            <strong>Win Type Error:</strong> Win type should be <strong>${winTypeShouldBe}</strong>.<br>
-            <ul>
-              <li>Decisions are wins with a score difference less than 8.</li>
-              <li>Majors are wins with a score difference between 8 and 14.</li>
-              <li>Tech Falls are wins with a score difference of 15 or more.</li>
-            </ul>
-          `
-        }
-      }
+    if (POINT_WIN_TYPES.includes(winType)) {
+      const error = this.pointScoreError(winType)
+      if (error) errors.push(error)
+    } else if (winType === "Pin" && !PIN_TIME.test(this.finalScoreFieldTarget.value)) {
+      errors.push("Enter the elapsed pin time in MM:SS format.")
     }
 
-    // Check if a winner is selected
-    if (!winner) {
-      isValid = false
-      alertMessage += "<strong>Error:</strong> Please select a winner.<br>"
+    if (!this.winnerSelectTarget.value && !(winType === "BYE" && this.doubleByeValue)) {
+      errors.push("Please select a winner.")
     }
 
-    // Display validation messages if any
-    if (alertMessage) {
-      this.validationAlertsTarget.innerHTML = alertMessage
-      this.validationAlertsTarget.style.display = "block"
-      this.validationAlertsTarget.classList.add("alert", "alert-danger", "p-3")
+    if (this.hasOvertimeSelectTarget && this.overtimeSelectTarget.value &&
+        !Array.from(this.overtimeSelectTarget.options).some(option => option.value === this.overtimeSelectTarget.value)) {
+      errors.push("Please select a valid overtime type.")
     }
 
-    // Enable/disable submit button based on validation result
+    const isValid = errors.length === 0
+    this.validationAlertsTarget.innerHTML = errors.join("<br>")
+    this.validationAlertsTarget.style.display = isValid ? "none" : "block"
+    this.validationAlertsTarget.classList[isValid ? "remove" : "add"]("alert", "alert-danger", "p-3")
     this.submitButtonTarget.disabled = !isValid
-    
-    // Return validation result for potential use elsewhere
     return isValid
+  }
+
+  pointScoreError(winType) {
+    if (!WHOLE_POINTS.test(this.winnerScoreValue) || !WHOLE_POINTS.test(this.loserScoreValue)) {
+      return "Enter both scores as nonnegative whole numbers."
+    }
+
+    const margin = BigInt(this.winnerScoreValue) - BigInt(this.loserScoreValue)
+    if (margin <= 0n) return "Winner's score must be higher than loser's score."
+    if (winType === "Decision" && margin < 8n) return
+    if (winType === "Major" && margin >= 8n && margin < 15n) return
+    if (winType === "Tech Fall" && margin >= 15n) return
+
+    return "A Decision needs a margin of 1–7, a Major 8–14, and a Tech Fall 15 or more."
   }
 
   createTextInput(id, placeholder, label) {
@@ -305,6 +275,7 @@ export default class extends Controller {
 
     const input = document.createElement("input")
     input.type = "text"
+    input.inputMode = "numeric"
     input.id = id
     input.placeholder = placeholder
     input.classList.add("form-control")
@@ -317,11 +288,14 @@ export default class extends Controller {
   }
 
   confirmWinner(event) {
-    const winnerSelect = this.winnerSelectTarget;
-    const selectedOption = winnerSelect.options[winnerSelect.selectedIndex];
-    
-    if (!confirm('Is the name of the winner ' + selectedOption.text + '?')) {
-      event.preventDefault();
+    if (!this.validateForm()) {
+      event.preventDefault()
+      return
+    }
+
+    const winnerSelect = this.winnerSelectTarget
+    if (winnerSelect.value && !confirm(`Is the name of the winner ${winnerSelect.options[winnerSelect.selectedIndex].text}?`)) {
+      event.preventDefault()
     }
   }
 } 

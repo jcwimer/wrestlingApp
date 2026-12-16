@@ -1,29 +1,31 @@
 <h1>New Point Adjustment</h1>
-    </br>
-    </br>
-    <table class="table table-striped table-bordered table-condensed">
-        	<thead>
-        		<tr>
-        			<th>Wrestler Deducted</th>
-        			<th>School Deducted</th>
-        			<th>Points To Deduct</th>
-        		</tr>
-        	</thead>
-        	<tbody>
-              			<tr>
-              				
-              			<%= form_for Teampointadjust.new, :url => url_for(:controller => 'tournaments', :action => 'teampointadjust', :method => "post") do |f| %>
-              			    <td><%= f.collection_select :wrestler_id, @tournament.wrestlers, :id, :name, :include_blank => true %></td>
-              				<td><%= f.collection_select :school_id, @tournament.schools, :id, :name, :include_blank => true %></td>
-              				<td><%= f.number_field  :points, :step => 'any' %></td>
-              			</tr>
-          	</tbody>
-        </table>
-                            <p>Please leave either wrestler or school blank. Please do not choose both (the team will be double decuted the points)</p>
-                            <% if can? :manage, @tournament %>
-                              <%= submit_tag "Deduct Points", :class=>"btn btn-success"%>
-                            <% end %>
-                        <% end %>
+<%= form_with model: @points, url: url_for(action: :teampointadjust), method: :post do |form| %>
+  <% if @points.errors.any? %>
+    <div class="wd-alert wd-alert--danger" role="alert">
+      <ul>
+        <% @points.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+  <p>Select one wrestler or school. Positive points deduct from the score; negative points add to it.</p>
+  <div class="form-group">
+    <%= form.label :wrestler_id, "Wrestler" %>
+    <%= form.collection_select :wrestler_id, @tournament.wrestlers, :id, :name, include_blank: true %>
+  </div>
+  <div class="form-group">
+    <%= form.label :school_id, "School" %>
+    <%= form.collection_select :school_id, @tournament.schools, :id, :name, include_blank: true %>
+  </div>
+  <div class="form-group">
+    <%= form.label :points, "Points to deduct" %>
+    <%= form.number_field :points, step: 0.1 %>
+  </div>
+  <% if can? :manage, @tournament %>
+    <%= form.submit "Adjust Points", class: "btn btn-success" %>
+  <% end %>
+<% end %>
 <br>
 <% if @point_adjustments.size > 0 %>
     <h1>Point Adjustments</h1> 

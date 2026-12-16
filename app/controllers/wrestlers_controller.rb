@@ -27,11 +27,8 @@ class WrestlersController < ApplicationController
   # GET /wrestlers/new
   def new
     @wrestler = Wrestler.new
-    @school = School.find_by(id: params[:school]) if params[:school]
-    # Save the key into an instance variable so the view can use it.
-    @school_permission_key = params[:school_permission_key].presence
-    @tournament = @school.tournament if @school
-    @weights = @tournament.weights.sort_by(&:max) if @tournament
+    @tournament = @school.tournament
+    @weights = @tournament.weights.sort_by(&:max)
   end
 
   # GET /wrestlers/1/edit
@@ -44,21 +41,20 @@ class WrestlersController < ApplicationController
 
   # POST /wrestlers
   def create
-    @school = School.find_by(id: wrestler_params[:school_id])
-    # IMPORTANT: Get the key from wrestler_params (not from params directly)
-    @school_permission_key = wrestler_params[:school_permission_key].presence
-    @weights = @school.tournament.weights if @school
-
-    # Remove the key from attributes so it isn't assigned to the model.
     @wrestler = Wrestler.new(wrestler_params.except(:school_permission_key))
+    @tournament = @school.tournament
+    @weights = @tournament.weights.sort_by(&:max)
+
+    valid_weight_ids = @weights.map(&:id)
+    @wrestler.errors.add(:weight, 'must belong to this tournament') if @wrestler.weight_id && valid_weight_ids.exclude?(@wrestler.weight_id)
 
     respond_to do |format|
-      if @wrestler.save
+      if @wrestler.errors.empty? && @wrestler.save
         redirect_path = session[:return_path] || school_path(@school)
         format.html { redirect_to append_permission_key(redirect_path), notice: 'Wrestler was successfully created.' }
         format.json { render :show, status: :created, location: @wrestler }
       else
-        format.html { render :new }
+        format.html { render :new, status: :unprocessable_content }
         format.json { render json: @wrestler.errors, status: :unprocessable_content }
       end
     end
@@ -77,18 +73,33 @@ class WrestlersController < ApplicationController
         format.html { redirect_to append_permission_key(redirect_path), notice: 'Wrestler was successfully updated.' }
         format.json { render :show, status: :ok, location: @wrestler }
       else
-        format.html { render :edit }
+        format.html { render :edit, status: :unprocessable_content }
         format.json { render json: @wrestler.errors, status: :unprocessable_content }
       end
     end
   end
 
   def update_pool
-    if @wrestler.update(pool: params.require(:wrestler).require(:pool))
-      redirect_to @wrestler.weight,
-                  notice: "Wrestler was successfully updated. Please re-generate this weight class's matches."
+    weight = @wrestler.weight
+    pool = pool_update_params[:pool].to_s[/\A[1-9]\d*\z/]&.to_i
+    error = weight.with_bracket_edit_lock do |matches|
+      wrestler = weight.wrestlers.lock.find_by(id: @wrestler.id)
+      if wrestler.nil?
+        'Select a wrestler in this weight class.'
+      elsif weight.bracket_edits_locked?(matches)
+        'Bracket edits are locked after the first non-BYE result in this weight class.'
+      elsif pool == wrestler.pool || weight.pools_with_bye.exclude?(pool)
+        'Select a different pool with a bye in this weight class.'
+      elsif !wrestler.update(pool:)
+        wrestler.errors.full_messages.to_sentence
+      end
+    end
+
+    if error
+      redirect_to weight, alert: error
     else
-      redirect_to @wrestler.weight, alert: @wrestler.errors.full_messages.to_sentence
+      redirect_to weight,
+                  notice: "Wrestler was successfully updated. Please re-generate this weight class's matches."
     end
   end
 
@@ -119,8 +130,16 @@ class WrestlersController < ApplicationController
   end
 
   def set_wrestler_for_pool_update
+    id = pool_update_params[:id].to_s[/\A[1-9]\d*\z/]&.to_i
     @wrestler = Wrestler.includes(:school, :weight, :tournament)
-                        .find(params.require(:wrestler).require(:id))
+                        .find_by(id:)
+    return if @wrestler
+
+    redirect_to root_path, alert: 'Select a wrestler to move.'
+  end
+
+  def pool_update_params
+    params.slice(:wrestler).permit(wrestler: %i[id pool]).fetch(:wrestler, {})
   end
 
   def check_pool_update_access
@@ -128,37 +147,29 @@ class WrestlersController < ApplicationController
   end
 
   def wrestler_params
-    params.require(:wrestler).permit(:name, :school_id, :weight_id, :seed, :original_seed, :season_win,
-                                     :season_loss, :criteria, :extra, :auto_medical_forfeit, :offical_weight, :pool,
-                                     :school_permission_key)
+    params.require(:wrestler).except(:pool).permit(
+      :name, :school_id, :weight_id, :seed, :original_seed, :season_win, :season_loss, :criteria, :extra,
+      :auto_medical_forfeit, :offical_weight, :school_permission_key
+    )
   end
 
   def check_access
+    @school_permission_key = params[:school_permission_key].presence || params.dig(:wrestler, :school_permission_key).presence
     if @wrestler
-      @school_permission_key = params[:school_permission_key].presence || params.dig(:wrestler, :school_permission_key).presence
       @school = @wrestler.school
       authorize! :manage, @school
       check_update_destination if action_name == 'update'
       return
     end
 
-    if params[:school].present?
-      @school = School.find(params.require(:school))
-    # @tournament = Tournament.find(@school.tournament.id)
-    elsif params[:wrestler].present?
-      if params[:wrestler]['school_id'].present?
-        @school = School.find(wrestler_params[:school_id])
-        @school_permission_key = wrestler_params[:school_permission_key] if wrestler_params[:school_permission_key].present?
-      else
-        @wrestler = Wrestler.find(params.require(:wrestler)[:id])
-        @school = @wrestler.school
-      end
-    elsif @wrestler
-      @school = @wrestler.school
+    school_id = wrestler_params[:school_id] if params.dig(:wrestler, :school_id).present?
+    school_id ||= params[:school].presence
+    if school_id
+      @school = School.find(school_id)
+    elsif params.dig(:wrestler, :id).present?
+      @school = Wrestler.find(params[:wrestler][:id]).school
     end
 
-    # set @school_permission_key for use in ability
-    @school_permission_key = params[:school_permission_key] if params[:school_permission_key].present?
     authorize! :manage, @school
   end
 

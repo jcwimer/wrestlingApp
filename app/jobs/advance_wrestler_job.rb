@@ -12,8 +12,6 @@ class AdvanceWrestlerJob < ApplicationJob
 
     tournament = Tournament.find(tournament_id)
     matches = Match.where(id: Array(match_ids)).to_a
-    wrestler_ids = matches.flat_map { |match| [match.w1, match.w2] }.compact.uniq
-    wrestlers_by_id = Wrestler.where(id: wrestler_ids).index_by(&:id)
     job_name = "Advancing #{matches.size == 1 ? "bout #{matches.first&.bout_number}" : 'tournament matches'}"
     job_status = TournamentJobStatus.create!(
       tournament: tournament,
@@ -26,8 +24,11 @@ class AdvanceWrestlerJob < ApplicationJob
       tracker = { processed: Set.new, weight_ids: Set.new, wrestler_ids: Set.new, contexts: {} }
       Match.transaction do
         tournament.mats.order(:id).lock.load
-        Match.where(weight_id: matches.map(&:weight_id).uniq).order(:id).lock.load
-        matches.each do |match|
+        locked_matches = Match.where(weight_id: matches.map(&:weight_id).uniq).order(:id).lock.index_by(&:id)
+        current_matches = matches.filter_map { |match| locked_matches[match.id] }
+        wrestler_ids = current_matches.flat_map { |match| [match.w1, match.w2] }.compact.uniq
+        wrestlers_by_id = Wrestler.where(id: wrestler_ids).index_by(&:id)
+        current_matches.each do |match|
           wrestler_ids = [match.w1, match.w2].compact.uniq
           wrestler_ids = [nil] if wrestler_ids.empty? && match.double_bye?
           wrestler_ids.each do |wrestler_id|

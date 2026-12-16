@@ -1,22 +1,35 @@
 <%= form_with model: [@tournament, @mat_assignment_rule] do |form| %>
+  <% if @mat_assignment_rule.errors.any? %>
+    <div class="alert alert-danger">
+      <ul>
+        <% @mat_assignment_rule.errors.full_messages.each do |message| %>
+          <li><%= message %></li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
   <!-- Mat Selection -->
   <div>
     <%= form.label :mat_id, "Select Mat" %><br>
     <% if @available_mats.any? %>
-      <%= form.collection_select :mat_id, @available_mats, :id, :name, { prompt: "Choose a Mat" } %>
+      <%= form.collection_select :mat_id, @available_mats, :id, :name, { prompt: "Choose a Mat" }, required: true %>
     <% else %>
       <p>No mats are available. Please create a mat first.</p>
     <% end %>
   </div>
 
+  <p>Select at least one weight class, bracket position, or round.</p>
+
   <!-- Weight Classes as Checkboxes -->
   <div>
     <%= form.label :weight_classes, "Allowed Weight Classes" %><br>
-    <% if @tournament.weights.any? %>
-      <% @tournament.weights.sort_by{|w| w.max}.each do |weight| %>
+    <% if @available_weights.any? %>
+      <% @available_weights.each do |weight| %>
         <div>
-          <%= check_box_tag "mat_assignment_rule[weight_classes][]", weight.id, Array(@mat_assignment_rule.weight_classes).map(&:to_i).include?(weight.id) %>
-          <%= label_tag "mat_assignment_rule_weight_classes_#{weight.id}", weight.max %>
+          <% checkbox_id = "mat_assignment_rule_weight_classes_#{weight.id}" %>
+          <%= check_box_tag "mat_assignment_rule[weight_classes][]", weight.id, @mat_assignment_rule.weight_classes.include?(weight.id), id: checkbox_id %>
+          <%= label_tag checkbox_id, weight.max %>
         </div>
       <% end %>
     <% else %>
@@ -30,8 +43,9 @@
     <% if @unique_bracket_positions.present? %>
       <% @unique_bracket_positions.each do |position| %>
         <div>
-          <%= check_box_tag "mat_assignment_rule[bracket_positions][]", position, Array(@mat_assignment_rule.bracket_positions).include?(position) %>
-          <%= label_tag "mat_assignment_rule_bracket_positions_#{position}", position %>
+          <% checkbox_id = "mat_assignment_rule_bracket_positions_#{position.parameterize}" %>
+          <%= check_box_tag "mat_assignment_rule[bracket_positions][]", position, @mat_assignment_rule.bracket_positions.include?(position), id: checkbox_id %>
+          <%= label_tag checkbox_id, position %>
         </div>
       <% end %>
     <% else %>
@@ -45,8 +59,9 @@
     <% if @unique_rounds.present? %>
       <% @unique_rounds.each do |round| %>
         <div>
-          <%= check_box_tag "mat_assignment_rule[rounds][]", round, Array(@mat_assignment_rule.rounds).map(&:to_i).include?(round) %>
-          <%= label_tag "mat_assignment_rule_rounds_#{round}", round %>
+          <% checkbox_id = "mat_assignment_rule_rounds_#{round}" %>
+          <%= check_box_tag "mat_assignment_rule[rounds][]", round, @mat_assignment_rule.rounds.include?(round), id: checkbox_id %>
+          <%= label_tag checkbox_id, round %>
         </div>
       <% end %>
     <% else %>
@@ -55,7 +70,8 @@
   </div>
 
   <!-- Submit Button -->
+  <% filters_available = @available_weights.any? || @unique_bracket_positions.any? || @unique_rounds.any? %>
   <div>
-    <%= form.submit 'Submit', class: "btn btn-success" %>
+    <%= form.submit 'Submit', class: "btn btn-success", disabled: @available_mats.empty? || !filters_available %>
   </div>
 <% end %>

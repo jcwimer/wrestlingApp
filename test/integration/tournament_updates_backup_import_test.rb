@@ -111,6 +111,30 @@ class TournamentUpdatesBackupImportTest < ActionDispatch::IntegrationTest
     assert_predicate imported_posts.fetch('Public update'), :is_public?
   end
 
+  test 'failed import restores existing tournament data and retains the errored job status' do
+    tournament = tournaments(:one)
+    original_name = tournament.name
+    school_ids = tournament.schools.ids
+    wrestler_ids = tournament.wrestlers.ids
+    match_ids = tournament.matches.ids
+    post = tournament.tournament_posts.create!(title: 'Keep this update', body: 'The current schedule.')
+    TournamentServices::TournamentBackupService.new(tournament, 'Manual').create_backup_raw
+    backup_data = JSON.parse(Base64.decode64(tournament.tournament_backups.last.backup_data))
+    backup_data.dig('tournament', 'attributes')['name'] = 'Replacement tournament'
+    backup_data.dig('tournament', 'matches').last['mat'] = 123
+
+    assert_raises(TypeError) { WrestlingdevImportJob.perform_now(tournament, backup_data) }
+
+    tournament.reload
+    assert_equal original_name, tournament.name
+    assert_nil tournament.curently_generating_matches
+    assert_equal school_ids.sort, tournament.schools.ids.sort
+    assert_equal wrestler_ids.sort, tournament.wrestlers.ids.sort
+    assert_equal match_ids.sort, tournament.matches.ids.sort
+    assert_equal [post.id], tournament.tournament_posts.ids
+    assert_equal 'Errored', tournament.tournament_job_statuses.find_by!(job_name: 'Importing tournament').status
+  end
+
   test 'custom tournament deletion removes tournament posts' do
     tournament = Tournament.create!(name: 'Posts Tournament', address: 'Gym', director: 'Coach',
                                     director_email: 'coach@example.com', tournament_type: 'Pool to bracket',

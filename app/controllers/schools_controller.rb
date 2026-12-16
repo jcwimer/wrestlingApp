@@ -58,7 +58,7 @@ class SchoolsController < ApplicationController
         format.html { redirect_to @tournament, notice: 'School was successfully created.' }
         format.json { render action: 'show', status: :created, location: @school }
       else
-        format.html { render action: 'new' }
+        format.html { render :new, status: :unprocessable_content }
         format.json { render json: @school.errors, status: :unprocessable_content }
       end
     end
@@ -68,12 +68,15 @@ class SchoolsController < ApplicationController
   # PATCH/PUT /schools/1.json
   def update
     @tournament = @school.tournament
+    destination_id = school_params[:tournament_id]
+    authorize! :manage, Tournament.find(destination_id) if destination_id.present? && destination_id.to_s != @tournament.id.to_s
+
     respond_to do |format|
       if @school.update(school_params)
         format.html { redirect_to @tournament, notice: 'School was successfully updated.' }
         format.json { head :no_content }
       else
-        format.html { render action: 'edit' }
+        format.html { render :edit, status: :unprocessable_content }
         format.json { render json: @school.errors, status: :unprocessable_content }
       end
     end

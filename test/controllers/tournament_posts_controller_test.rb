@@ -116,6 +116,26 @@ class TournamentPostsControllerTest < ActionController::TestCase
     assert saved_post.is_public
   end
 
+  test 'explicitly unchecked email does not enqueue when creating or editing a post' do
+    sign_in users(:one)
+
+    assert_no_enqueued_jobs only: EmailTournamentPostJob do
+      assert_difference 'TournamentPost.count' do
+        post :create, params: { tournament_id: @tournament.id, email_coaches: '0',
+                                tournament_post: { title: 'Parking', body: 'Use lot B.' } }
+      end
+    end
+    assert_redirected_to tournament_tournament_posts_path(@tournament)
+
+    saved_post = @tournament.tournament_posts.order(:id).last
+    assert_no_enqueued_jobs only: EmailTournamentPostJob do
+      patch :update, params: { tournament_id: @tournament.id, id: saved_post.id, email_coaches: '0',
+                               tournament_post: { body: 'Use lot C.' } }
+    end
+    assert_redirected_to tournament_tournament_posts_path(@tournament)
+    assert_equal 'Use lot C.', saved_post.reload.body
+  end
+
   test 'public update visibility can be created and toggled by managers' do
     sign_in users(:one)
     post :create, params: { tournament_id: @tournament.id,
@@ -144,6 +164,78 @@ class TournamentPostsControllerTest < ActionController::TestCase
     assert_select 'input[name=email_coaches][checked]'
   end
 
+  { title: true, body: false }.each do |field, is_public|
+    test "creating an update requires a #{field} independently" do
+      sign_in users(:one)
+      attributes = { title: 'Revised schedule', body: 'Doors open an hour later.' }.except(field)
+
+      assert_no_difference 'TournamentPost.count' do
+        post :create, params: { tournament_id: @tournament.id, tournament_post: attributes }
+      end
+
+      assert_response :unprocessable_content
+      assert_select '.alert li', text: "#{field.capitalize} can't be blank", count: 1
+    end
+
+    test "editing an update requires a #{field} independently" do
+      sign_in users(:one)
+      attributes = { title: 'Revised schedule', body: 'Doors open an hour later.', field => '' }
+
+      patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id, tournament_post: attributes }
+
+      assert_response :unprocessable_content
+      assert_select '.alert li', text: "#{field.capitalize} can't be blank", count: 1
+      assert_equal ['Weigh-ins', 'Doors open at 7 AM.'], [@tournament_post.reload.title, @tournament_post.body]
+    end
+
+    test "editing an update preserves omitted #{field} and visibility" do
+      sign_in users(:one)
+      @tournament_post.update!(is_public: is_public)
+      original_value = @tournament_post.public_send(field)
+      attributes = { title: 'Revised schedule', body: 'Doors open an hour later.' }.except(field)
+
+      patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id, tournament_post: attributes }
+
+      assert_redirected_to tournament_tournament_posts_path(@tournament)
+      @tournament_post.reload
+      assert_equal attributes, @tournament_post.slice(*attributes.keys).symbolize_keys
+      assert_equal original_value, @tournament_post.public_send(field)
+      assert_equal is_public, @tournament_post.is_public
+    end
+  end
+
+  test 'creating an update accepts a 255-character title and rejects a 256-character title' do
+    sign_in users(:one)
+    title = 'x' * 255
+
+    assert_difference 'TournamentPost.count' do
+      post :create, params: { tournament_id: @tournament.id, tournament_post: { title: title, body: 'Details' } }
+    end
+    assert_redirected_to tournament_tournament_posts_path(@tournament)
+    assert_equal title, @tournament.tournament_posts.last.title
+
+    assert_no_difference 'TournamentPost.count' do
+      post :create, params: { tournament_id: @tournament.id, tournament_post: { title: "#{title}x", body: 'Details' } }
+    end
+    assert_response :unprocessable_content
+    assert_select '.alert li', text: /Title is too long/
+  end
+
+  test 'editing an update accepts a 255-character title and rejects a 256-character title' do
+    sign_in users(:one)
+    title = 'x' * 255
+
+    patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id, tournament_post: { title: title } }
+    assert_redirected_to tournament_tournament_posts_path(@tournament)
+    assert_equal title, @tournament_post.reload.title
+
+    patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id,
+                             tournament_post: { title: "#{title}x" } }
+    assert_response :unprocessable_content
+    assert_select '.alert li', text: /Title is too long/
+    assert_equal title, @tournament_post.reload.title
+  end
+
   test 'director can edit an update and optionally email the changes' do
     sign_in users(:one)
     get :edit, params: { tournament_id: @tournament.id, id: @tournament_post.id }
@@ -158,9 +250,18 @@ class TournamentPostsControllerTest < ActionController::TestCase
 
   test 'invalid edit preserves the saved update' do
     sign_in users(:one)
-    patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id, tournament_post: { body: '' } }
+    assert_no_enqueued_jobs only: EmailTournamentPostJob do
+      patch :update, params: { tournament_id: @tournament.id, id: @tournament_post.id, email_coaches: '1',
+                               tournament_post: { title: '', body: 'Revised details', is_public: '1' } }
+    end
+
     assert_response :unprocessable_content
-    assert_equal 'Doors open at 7 AM.', @tournament_post.reload.body
+    assert_select '.alert li', text: "Title can't be blank"
+    assert_select "textarea[name='tournament_post[body]']", text: 'Revised details'
+    assert_select "input[name='tournament_post[is_public]'][checked]"
+    assert_select 'input[name=email_coaches][checked]'
+    assert_equal ['Weigh-ins', 'Doors open at 7 AM.', false],
+                 [@tournament_post.reload.title, @tournament_post.body, @tournament_post.is_public]
   end
 
   test 'director can email an existing post or get a clear notice when no recipients exist' do

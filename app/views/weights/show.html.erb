@@ -1,7 +1,7 @@
 <h3>Weight Class:<%= @weight.max %> <% if can? :manage, @tournament %><%= link_to edit_weight_path(@weight), class: "text-decoration-none" do %><span class="fas fa-edit" aria-hidden="true"></span><% end %><% end %></h3>
 <br>
 <br>
-<%= form_tag @wrestlers_update_path do %>
+<%= form_tag weight_path(@weight) do %>
   <table class="table table-hover table-condensed">
   	<thead>
   		<tr>
@@ -23,7 +23,7 @@
               <td><%= wrestler.school.name %></td>
               <td>
                 <%= fields_for "wrestler[]", wrestler do |w| %>
-                  <%= w.text_field :original_seed %>
+                  <%= w.text_field :original_seed, inputmode: "numeric" %>
                 <% end %>
               </td>
               <td><%= wrestler.season_win %>-<%= wrestler.season_loss %></td>

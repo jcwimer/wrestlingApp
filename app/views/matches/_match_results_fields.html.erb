@@ -5,9 +5,9 @@
 <% pin_minutes = "0" %>
 <% pin_seconds = "00" %>
 <% if @match.finished == 1 && @match.score.present? %>
-  <% if @match.win_type == "Pin" && @match.score.match(/^[0-5]?[0-9]:[0-5][0-9]$/) %>
+  <% if @match.win_type == "Pin" && Match::PIN_SCORE_FORMAT.match?(@match.score) %>
     <% pin_minutes, pin_seconds = @match.score.split(":") %>
-  <% elsif @match.score.match(/^[0-9]+-[0-9]+$/) %>
+  <% elsif Match::POINT_SCORE_FORMAT.match?(@match.score) %>
     <% winner_score, loser_score = @match.score.split("-") %>
   <% end %>
 <% end %>
@@ -16,6 +16,7 @@
 <br>
 <div data-controller="match-score"
      data-match-score-finished-value="<%= @match.finished == 1 %>"
+     data-match-score-double-bye-value="<%= @match.double_bye? %>"
      data-match-score-winner-score-value="<%= winner_score %>"
      data-match-score-loser-score-value="<%= loser_score %>"
      data-match-score-pin-minutes-value="<%= pin_minutes %>"
@@ -34,7 +35,8 @@
     <%= f.label "Overtime Type" %> Leave blank if not overtime. For High School the 1st overtime is SV-1, second overtime is TB-1, third overtime is UTB.<br>
     <%= f.select(:overtime_type, Match::OVERTIME_TYPES, {}, {
       data: {
-        match_score_target: "overtimeSelect"
+         match_score_target: "overtimeSelect",
+         action: "change->match-score#validateForm"
       }
     }) %>
   </div>

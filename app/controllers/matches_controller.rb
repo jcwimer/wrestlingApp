@@ -60,14 +60,14 @@ class MatchesController < ApplicationController
   # PATCH /matches/1/update_assignment
   def update_assignment
     @tournament = @match.tournament
-    mat_id = params.dig(:match, :mat_id)
-    queue_position = params.dig(:match, :queue_position)
+    assignment = params[:match]
+    return redirect_to assignment_return_path unless assignment.is_a?(ActionController::Parameters) && assignment.key?(:mat_id)
 
-    if mat_id.blank?
-      MatQueueOperation.new(@tournament).remove(@match.id)
-      redirect_to session.delete(:return_path) || "/tournaments/#{@tournament.id}/matches",
-                  notice: 'Match assignment cleared.'
-      return
+    mat_id = assignment[:mat_id]
+    queue_position = assignment[:queue_position]
+    if mat_id.nil? || (mat_id.is_a?(String) && mat_id.blank?)
+      MatQueueOperation.new(@tournament).remove(@match.id, exclude_from_refill: true)
+      return redirect_to assignment_return_path, notice: 'Match assignment cleared.'
     end
 
     if queue_position.blank?
@@ -80,22 +80,21 @@ class MatchesController < ApplicationController
       return
     end
 
-    mat = @tournament.mats.find_by(id: mat_id)
+    mat = @tournament.mats.find_by(id: mat_id) if positive_id?(mat_id)
     unless mat
       redirect_to edit_assignment_match_path(@match), alert: 'Selected mat was not found.'
       return
     end
 
     mat.assign_match_to_queue!(@match, queue_position)
-    redirect_to session.delete(:return_path) || "/tournaments/#{@tournament.id}/matches",
-                notice: 'Match assignment updated.'
+    redirect_to assignment_return_path, notice: 'Match assignment updated.'
   end
 
   # PATCH/PUT /matches/1
   # PATCH/PUT /matches/1.json
   def update
     respond_to do |format|
-      if @match.update(match_params)
+      if save_match_update
         MatchChannel.broadcast_to(@match, { w1_stat: @match.w1_stat, w2_stat: @match.w2_stat }) unless @match.result_changed_in_last_save?
 
         redirect_path = resolve_match_redirect_path(session[:return_path]) || "/tournaments/#{@match.tournament.id}"
@@ -111,6 +110,41 @@ class MatchesController < ApplicationController
   end
 
   private
+
+  def assignment_return_path
+    session.delete(:return_path) || "/tournaments/#{@tournament.id}/matches"
+  end
+
+  def save_match_update
+    attributes = match_params
+    @match.with_lock do
+      @match.assign_attributes(attributes)
+      validate_participant_edit(attributes.slice(:w1, :w2))
+      @match.errors.empty? && @match.save
+    end
+  end
+
+  def validate_participant_edit(participant_attributes)
+    participant_attributes.each do |slot, id|
+      next if id.nil? || (id.is_a?(String) && id.blank?) || positive_id?(id)
+
+      @match.errors.add(slot, 'must be a wrestler ID or blank')
+    end
+    return unless @match.will_save_change_to_w1? || @match.will_save_change_to_w2?
+
+    participants = [@match.w1, @match.w2].compact
+    if @match.finished_in_database == 1
+      @match.errors.add(:base, 'Wrestlers cannot be changed after a match is finished.')
+    elsif participants != participants.uniq
+      @match.errors.add(:base, 'The two wrestlers must be different.')
+    elsif @match.wrestlers.where(id: participants).count != participants.size
+      @match.errors.add(:base, 'Both wrestlers must belong to this weight.')
+    end
+  end
+
+  def positive_id?(value)
+    /\A[1-9][0-9]*\z/.match?(value.to_s)
+  end
 
   # Use callbacks to share common setup or constraints between actions.
   def set_match

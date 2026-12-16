@@ -21,11 +21,14 @@ class AdvanceWrestlerJobTest < ActiveJob::TestCase
       sql.include?("FROM #{Match.quoted_table_name}") &&
         sql.include?("WHERE #{Match.quoted_table_name}.\"weight_id\" = #{match.weight_id}") && sql.include?('ORDER BY')
     end
+    wrestler_query = queries.index { |sql| sql.include?("FROM #{Wrestler.quoted_table_name}") }
     context_query = queries.index { |sql| sql.include?("FROM #{Weight.quoted_table_name}") }
     assert_not_nil mat_query
     assert_not_nil match_query
+    assert_not_nil wrestler_query
     assert_not_nil context_query
     assert_operator mat_query, :<, match_query
+    assert_operator match_query, :<, wrestler_query
     assert_operator match_query, :<, context_query
     assert_equal 'Medical Forfeit', match.reload.win_type
     assert_equal match.w2, match.winner_id

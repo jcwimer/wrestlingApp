@@ -29,12 +29,20 @@ module TournamentServices
     end
 
     def import_raw
-      @tournament.curently_generating_matches = 1
-      @tournament.save
-      destroy_all
-      parse_data
-      @tournament.curently_generating_matches = nil
-      @tournament.save
+      previous_generation_status = @tournament.curently_generating_matches
+      @tournament.update!(curently_generating_matches: 1)
+      begin
+        @tournament.transaction(requires_new: true) do
+          destroy_all
+          parse_data
+        end
+      rescue StandardError
+        @tournament.reload
+        @tournament.update!(curently_generating_matches: previous_generation_status) if @tournament.curently_generating_matches == 1
+        raise
+      end
+
+      ActiveRecord.after_all_transactions_commit { TournamentCacheInvalidator.generation_completed(@tournament.id) }
     end
 
     def destroy_all
@@ -66,18 +74,16 @@ module TournamentServices
       parse_matches(@import_data['tournament']['matches'])
       apply_mat_queues
       parse_mat_assignment_rules(@import_data['tournament']['mat_assignment_rules'])
-      TournamentCacheInvalidator.generation_completed(@tournament.id)
     end
 
     def parse_tournament(attributes)
-      attributes.except!('id')
-      @tournament.update(attributes)
+      @tournament.update!(attributes.except('id').merge('curently_generating_matches' => nil))
     end
 
     def parse_schools(schools)
       schools.each do |school_attributes|
         school_attributes.except!('id')
-        School.create(school_attributes.merge(tournament_id: @tournament.id))
+        School.create!(school_attributes.merge(tournament_id: @tournament.id))
       end
       @schools_by_name = School.where(tournament_id: @tournament.id).index_by(&:name)
     end
@@ -141,17 +147,18 @@ module TournamentServices
         rounds = rule_attributes['rounds']
 
         # Remove any keys we don't want to mass-assign (including both old/new weight keys)
-        rule_attributes.except!('id', 'mat', 'tournament_id', 'weight_classes', 'weight_class_maxes')
+        rule_attributes.except!('id', 'mat', 'mat_id', 'tournament_id', 'weight_classes', 'weight_class_maxes')
 
-        MatAssignmentRule.create(
+        rule = MatAssignmentRule.new(
           rule_attributes.merge(
-            tournament_id: @tournament.id,
-            mat_id: mat&.id,
+            tournament: @tournament,
+            mat: mat,
             weight_classes: new_weight_classes,
             bracket_positions: bracket_positions,
             rounds: rounds
           )
         )
+        rule.save(context: :tournament_backup_import)
       end
     end
 

@@ -38,15 +38,18 @@ class TournamentsController < ApplicationController
   end
 
   def swap
-    selections = params.require(:wrestler).permit(:original_id, :swap_id)
-    @wrestler = Wrestler.find(selections[:original_id])
+    selections = params.slice(:wrestler).permit(wrestler: %i[original_id swap_id]).fetch(:wrestler, {})
+    swap = WrestlerServices::SwapWrestlers.new(tournament: @tournament)
+    swapped = swap.swap_wrestlers_bracket_lines(selections[:original_id], selections[:swap_id])
+    destination = swap.weight ? weight_bracket_path(@tournament, swap.weight) : @tournament
+
     respond_to do |format|
-      if WrestlerServices::SwapWrestlers.new.swap_wrestlers_bracket_lines(selections[:original_id], selections[:swap_id])
-        format.html do
-          redirect_to "/tournaments/#{@wrestler.tournament.id}/brackets/#{@wrestler.weight.id}",
-                      notice: 'Wrestlers successfully swapped.'
-        end
-        format.json { render action: 'show', status: :created, location: @wrestler }
+      if swapped
+        format.html { redirect_to destination, notice: 'Wrestlers successfully swapped.' }
+        format.json { head :no_content }
+      else
+        format.html { redirect_to destination, alert: swap.error }
+        format.json { render json: { error: swap.error }, status: :unprocessable_content }
       end
     end
   end
@@ -54,7 +57,7 @@ class TournamentsController < ApplicationController
   def remove_teampointadjust
     return unless params[:teampointadjust]
 
-    @points = Teampointadjust.find(params.require(:teampointadjust))
+    @points = @tournament.point_adjustments.find(params.require(:teampointadjust))
     @points.destroy
     respond_to do |format|
       format.html do
@@ -64,25 +67,19 @@ class TournamentsController < ApplicationController
   end
 
   def teampointadjust
-    if params[:teampointadjust]
-      @points = Teampointadjust.new
-      @points.wrestler_id = params[:teampointadjust]['wrestler_id']
-      @points.school_id = params[:teampointadjust]['school_id']
-      @points.points = params[:teampointadjust]['points']
-      respond_to do |format|
-        if @points.save
-          format.html do
-            redirect_to "/tournaments/#{@tournament.id}/teampointadjust", notice: 'Point adjustment added successfully'
-          end
-        else
-          format.html do
-            redirect_to "/tournaments/#{@tournament.id}/teampointadjust",
-                        notice: 'There was an issue saving point adjustment please try again'
-          end
-        end
-      end
+    attributes = params.slice(:teampointadjust).permit(teampointadjust: %i[wrestler_id school_id points])[:teampointadjust]
+    @points = Teampointadjust.new(attributes)
+    @point_adjustments = @tournament.point_adjustments
+    return unless request.post?
+
+    @points.valid?
+    @points.errors.add(:wrestler, 'must belong to this tournament') if @points.wrestler_id && !@tournament.wrestlers.exists?(@points.wrestler_id)
+    @points.errors.add(:school, 'must belong to this tournament') if @points.school_id && !@tournament.schools.exists?(@points.school_id)
+
+    if @points.errors.empty? && @points.save
+      redirect_to "/tournaments/#{@tournament.id}/teampointadjust", notice: 'Point adjustment added successfully'
     else
-      @point_adjustments = @tournament.point_adjustments
+      render :teampointadjust, status: :unprocessable_content
     end
   end
 
@@ -112,22 +109,21 @@ class TournamentsController < ApplicationController
   end
 
   def school_delegate
-    if params[:search]
-      @user = User.where(email: params[:search]).first
-    elsif params[:school_delegate]
-      @delegate = SchoolDelegate.new
-      @delegate.user_id = params[:school_delegate]['user_id']
-      @delegate.school_id = params[:school_delegate]['school_id']
+    if params.key?(:search)
+      @user = delegation_search_user
+    elsif request.post?
+      school_id = delegation_id(:school_delegate, :school_id)
+      school = @tournament.schools.find_by(id: school_id) if school_id
+      @delegate = SchoolDelegate.new(user_id: delegation_id(:school_delegate, :user_id), school: school)
       respond_to do |format|
         if @delegate.save
           format.html do
-            redirect_to "/tournaments/#{@tournament.id}/school_delegate",
-                        notice: 'Delegated permissions added successfully'
+            redirect_to school_delegate_path(@tournament), notice: 'Delegated permissions added successfully'
           end
         else
           format.html do
-            redirect_to "/tournaments/#{@tournament.id}/school_delegate",
-                        notice: 'There was an issue delegating permissions please try again'
+            redirect_to school_delegate_path(@tournament),
+                        alert: 'Select a valid user and a school in this tournament to delegate school permissions.'
           end
         end
       end
@@ -138,21 +134,18 @@ class TournamentsController < ApplicationController
   end
 
   def delegate
-    if params[:search]
-      @user = User.where(email: params[:search]).first
-    elsif params[:tournament_delegate]
-      @delegate = TournamentDelegate.new
-      @delegate.user_id = params[:tournament_delegate]['user_id']
-      @delegate.tournament_id = @tournament.id
+    if params.key?(:search)
+      @user = delegation_search_user
+    elsif request.post?
+      @delegate = @tournament.delegates.build(user_id: delegation_id(:tournament_delegate, :user_id))
       respond_to do |format|
         if @delegate.save
           format.html do
-            redirect_to "/tournaments/#{@tournament.id}/delegate", notice: 'Delegated permissions added successfully'
+            redirect_to tournament_delegate_path(@tournament), notice: 'Delegated permissions added successfully'
           end
         else
           format.html do
-            redirect_to "/tournaments/#{@tournament.id}/delegate",
-                        notice: 'There was an issue delegating permissions please try again'
+            redirect_to tournament_delegate_path(@tournament), alert: 'Select a valid user to delegate tournament permissions.'
           end
         end
       end
@@ -220,25 +213,17 @@ class TournamentsController < ApplicationController
   end
 
   def weigh_in_weight
-    if params[:wrestler]
-      sanitized_wrestlers = params.require(:wrestler).to_unsafe_h.each_with_object({}) do |(wrestler_id, attributes), result|
-        permitted = ActionController::Parameters.new(attributes).permit(:offical_weight)
-        result[wrestler_id] = permitted
-      end
-      Wrestler.update(sanitized_wrestlers.keys, sanitized_wrestlers.values) if sanitized_wrestlers.present?
-      redirect_to "/tournaments/#{@tournament.id}/weigh_in/#{params[:weight]}",
+    @weight = @tournament.weights.find(params.require(:weight))
+    if request.post?
+      WrestlerServices::BulkRosterUpdate.new(@weight, :offical_weight).update!(params[:wrestler])
+      redirect_to "/tournaments/#{@tournament.id}/weigh_in/#{@weight.id}",
                   notice: 'Weights were successfully recorded.'
       return
     end
-    if params[:weight]
-      @weight = Weight.where(id: params[:weight])
-                      .includes(wrestlers: %i[school weight])
-                      .first
-      @tournament_id = @tournament.id
-      @tournament_name = @tournament.name
-      @weights = @tournament.weights
-    end
-    @wrestlers = @weight.wrestlers if @weight
+
+    @wrestlers = @weight.wrestlers.includes(:school).order(:original_seed)
+  rescue WrestlerServices::BulkRosterUpdate::InvalidRows, ActiveRecord::RecordInvalid, ActiveRecord::RangeError => e
+    redirect_to "/tournaments/#{@tournament.id}/weigh_in/#{@weight.id}", alert: e.message
   end
 
   def weigh_in
@@ -387,7 +372,7 @@ class TournamentsController < ApplicationController
         format.html { redirect_to @tournament, notice: 'Tournament was successfully created.' }
         format.json { render action: 'show', status: :created, location: @tournament }
       else
-        format.html { render action: 'new' }
+        format.html { render :new, status: :unprocessable_content }
         format.json { render json: @tournament.errors, status: :unprocessable_content }
       end
     end
@@ -399,7 +384,7 @@ class TournamentsController < ApplicationController
         format.html { redirect_to @tournament, notice: 'Tournament was successfully updated.' }
         format.json { head :no_content }
       else
-        format.html { render action: 'edit' }
+        format.html { render :edit, status: :unprocessable_content }
         format.json { render json: @tournament.errors, status: :unprocessable_content }
       end
     end
@@ -449,6 +434,19 @@ class TournamentsController < ApplicationController
   end
 
   private
+
+  def delegation_search_user
+    email = params[:search]
+    User.find_by(email: email) if email.is_a?(String) && email.present?
+  end
+
+  def delegation_id(scope, key)
+    attributes = params[scope]
+    return unless attributes.is_a?(ActionController::Parameters)
+
+    value = attributes[key]
+    value if /\A[1-9][0-9]*\z/.match?(value.to_s)
+  end
 
   # Use callbacks to share common setup or constraints between actions.
   def set_tournament

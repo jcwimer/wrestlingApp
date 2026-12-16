@@ -374,6 +374,25 @@ class TournamentBackupImportTest < ActionDispatch::IntegrationTest
     assert mat_assignment_rule.mat_id == @tournament.mats.first.id
   end
 
+  test 'backup import restores a legacy filterless mat assignment rule' do
+    create_a_tournament_with_single_weight('Regular Double Elimination 1-8', 0)
+    mat = @tournament.mats.create!(name: 'Legacy open mat')
+    legacy_rule = @tournament.mat_assignment_rules.build(mat: mat, weight_classes: [], bracket_positions: [], rounds: [])
+    assert_not legacy_rule.save
+    legacy_rule.save!(validate: false)
+
+    create_tournament_backup(@tournament, 'Manual backup')
+    import_tournament_backup(@tournament, @tournament.tournament_backups.sole)
+
+    restored_mat = @tournament.reload.mats.find_by!(name: 'Legacy open mat')
+    restored_legacy_rule = restored_mat.mat_assignment_rules.sole
+    assert_equal @tournament.id, restored_legacy_rule.tournament_id
+    assert_empty restored_legacy_rule.weight_classes
+    assert_empty restored_legacy_rule.bracket_positions
+    assert_empty restored_legacy_rule.rounds
+    assert_not restored_legacy_rule.save
+  end
+
   test 'Backing up and importing a very large tournament' do
     create_double_elim_tournament_1_6_with_multiple_weights_and_multiple_mats(32, 14, 6) # 6 wrestlers, 5 weights, 3 mats
     @tournament.reload

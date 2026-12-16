@@ -17,12 +17,12 @@
               			<tr>
               				<td><%= @user.email %></td>
               				<td>
-              			<%= form_for TournamentDelegate.new, :url => url_for(:controller => 'tournaments', :action => 'delegate', :method => "post") do |f| %>
-                  		    <%= f.hidden_field :user_id, :value => @user.id %>
+                          <%= form_for TournamentDelegate.new, url: set_tournament_delegate_path(@tournament), method: :post do |f| %>
+                            <%= f.hidden_field :user_id, value: @user.id %>
                             <% if can? :manage, @tournament %>
-                              <%= submit_tag "Give permissions", :class=>"btn btn-success"%>
+                              <%= submit_tag "Give permissions", class: "btn btn-success" %>
                             <% end %>
-                        <% end %>
+                          <% end %>
                       </td>
               			</tr>
           	</tbody>

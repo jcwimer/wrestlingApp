@@ -66,7 +66,7 @@ class MatsController < ApplicationController
         format.html { redirect_to @tournament, notice: 'Mat was successfully created.' }
         format.json { render action: 'show', status: :created, location: @mat }
       else
-        format.html { render action: 'new' }
+        format.html { render :new, status: :unprocessable_content }
         format.json { render json: @mat.errors, status: :unprocessable_content }
       end
     end
@@ -97,7 +97,7 @@ class MatsController < ApplicationController
         format.html { redirect_to @tournament, notice: 'Mat was successfully updated.' }
         format.json { head :no_content }
       else
-        format.html { render action: 'edit' }
+        format.html { render :edit, status: :unprocessable_content }
         format.json { render json: @mat.errors, status: :unprocessable_content }
       end
     end

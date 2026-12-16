@@ -16,8 +16,10 @@ class Match < ApplicationRecord
   belongs_to :wrestler2, class_name: 'Wrestler', foreign_key: 'w2', optional: true
   has_many :wrestlers, through: :weight
   has_many :schools, through: :wrestlers
-  validate :score_validation, :win_type_validation, :bracket_position_validation, :overtime_type_validation,
-           :winner_validation
+  validate :validate_result, if: :finished_result_changing?
+  validate :winner_validation, if: :winner_or_participants_changing?
+  validate :overtime_type_validation, if: -> { new_record? || will_save_change_to_overtime_type? }
+  validate :bracket_position_validation
 
   # Callback to update finished_at when a match is finished
   before_save :update_finished_at
@@ -53,30 +55,10 @@ class Match < ApplicationRecord
   BRACKET_POSITIONS = ['Pool', '1/2', '3/4', '5/6', '7/8', 'Quarter', 'Semis', 'Conso Semis', 'Bracket', 'Conso',
                        'Conso Quarter'].freeze
   WIN_TYPES = ['Decision', 'Major', 'Tech Fall', 'Pin', 'Forfeit', 'Injury Default', 'Medical Forfeit', 'Default', 'DQ', 'BYE'].freeze
-  OVERTIME_TYPES = ['', 'SV-1', 'TB-1', 'UTB', 'SV-2', 'TB-2', 'OT'].freeze # had to keep the blank here for validations
-
-  def score_validation
-    return unless finished == 1
-
-    errors.add(:winner_id, 'cannot be blank') unless winner_id || (win_type == 'BYE' && double_bye?)
-    if (win_type == 'Pin') && !score.match(/^[0-5]?[0-9]:[0-5][0-9]/)
-      errors.add(:score, 'needs to be in time format MM:SS when win type is Pin example: 2:23, 0:25, 10:03')
-    end
-    if ((win_type == 'Decision') || (win_type == 'Tech Fall') || (win_type == 'Major')) && !score.match(/^[0-9]?[0-9]-[0-9]?[0-9]/)
-      errors.add(:score,
-                 'needs to be in Number-Number format when win type is Decision, Tech Fall, and Major example: 10-2')
-    end
-    return unless ['Forfeit', 'Injury Default', 'Medical Forfeit', 'Default', 'BYE', 'DQ'].include?(win_type) && (score != '')
-
-    errors.add(:score, 'needs to be blank when win type is Forfeit, Injury Default, Medical Forfeit, Default, BYE, or DQ win_type')
-  end
-
-  def win_type_validation
-    return unless finished == 1
-    return if WIN_TYPES.include? win_type
-
-    errors.add(:win_type, "can only be one of the following #{WIN_TYPES}")
-  end
+  OVERTIME_TYPES = ['', 'SV-1', 'TB-1', 'UTB', 'SV-2', 'TB-2', 'OT'].freeze
+  POINT_MARGINS = { 'Decision' => (1..7), 'Major' => (8..14), 'Tech Fall' => (15..) }.freeze
+  POINT_SCORE_FORMAT = /\A[0-9]+-[0-9]+\z/
+  PIN_SCORE_FORMAT = /\A[0-9]{1,2}:[0-5][0-9]\z/
 
   def double_bye?
     w1.nil? && w2.nil? && loser1_name == 'BYE' && loser2_name == 'BYE'
@@ -90,8 +72,7 @@ class Match < ApplicationRecord
   end
 
   def overtime_type_validation
-    # overtime_type can be nil or of type OVERTIME_TYPES
-    return unless !overtime_type.nil? && OVERTIME_TYPES.exclude?(overtime_type)
+    return if overtime_type.nil? || OVERTIME_TYPES.include?(overtime_type)
 
     errors.add(:overtime_type, "can only be one of the following #{OVERTIME_TYPES}")
   end
@@ -338,6 +319,47 @@ class Match < ApplicationRecord
   end
 
   private
+
+  def finished_result_changing?
+    finished == 1 && (new_record? || changed.intersect?(RESULT_FIELDS))
+  end
+
+  def winner_or_participants_changing?
+    finished_result_changing? || new_record? || changed.intersect?(%w[winner_id w1 w2])
+  end
+
+  def validate_result
+    errors.add(:winner_id, 'cannot be blank') unless winner_id || (win_type == 'BYE' && double_bye?)
+    unless WIN_TYPES.include?(win_type)
+      errors.add(:win_type, "can only be one of the following #{WIN_TYPES}")
+      return
+    end
+
+    if POINT_MARGINS.key?(win_type)
+      validate_point_score
+    elsif win_type == 'Pin'
+      errors.add(:score, 'needs to be an elapsed time in MM:SS format, for example 2:23 or 10:03') unless PIN_SCORE_FORMAT.match?(score.to_s)
+    elsif score.blank? || (will_save_change_to_win_type? && !score_came_from_user?)
+      self.score = ''
+    else
+      errors.add(:score, "needs to be blank when win type is #{win_type}")
+    end
+  end
+
+  def validate_point_score
+    unless POINT_SCORE_FORMAT.match?(score.to_s)
+      errors.add(:score, 'needs to be two nonnegative whole numbers in winner-loser order, for example 10-2')
+      return
+    end
+
+    winner_score, loser_score = score.split('-').map(&:to_i)
+    margin = winner_score - loser_score
+    if margin <= 0
+      errors.add(:score, "must have a higher winner's score than loser's score")
+    elsif !POINT_MARGINS.fetch(win_type).cover?(margin)
+      errors.add(:score, 'must have a margin of 1–7 for a Decision, 8–14 for a Major, or 15+ for a Tech Fall')
+    end
+  end
 
   def promote_queue1_if_current_match!(assigned_mat)
     return unless assigned_mat&.queue1 == id

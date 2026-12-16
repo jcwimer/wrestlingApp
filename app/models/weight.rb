@@ -22,13 +22,20 @@ class Weight < ApplicationRecord
   end
 
   def pools_with_bye
-    pool = 1
-    pools_with_a_bye = []
-    until pool > pools
-      pools_with_a_bye << pool if wrestlers_in_pool(pool).first.a_pool_bye?
-      pool += 1
-    end
-    pools_with_a_bye
+    return [] unless tournament.tournament_type == 'Pool to bracket'
+
+    (1..pools.to_i).reject { |pool| pool_full?(pool) }
+  end
+
+  def bracket_edits_locked?(matchups = nil)
+    return matchups.any? { |match| match.finished == 1 && match.win_type != 'BYE' } if matchups
+
+    finished_matches = matches.where(finished: 1)
+    finished_matches.where.not(win_type: 'BYE').or(finished_matches.where(win_type: nil)).exists?
+  end
+
+  def with_bracket_edit_lock
+    with_lock(requires_new: true) { yield matches.order(:id).lock.to_a }
   end
 
   def wrestlers_in_pool(pool_number)
@@ -68,8 +75,7 @@ class Weight < ApplicationRecord
     false
   end
 
-  def all_pool_matches_finished?(pool)
-    wrestlers = wrestlers_in_pool(pool)
+  def all_pool_matches_finished?(pool, wrestlers: wrestlers_in_pool(pool))
     wrestlers.each do |w|
       return false if w.pool_matches.size != w.finished_pool_matches.size
     end
@@ -96,7 +102,7 @@ class Weight < ApplicationRecord
   end
 
   def swap_wrestlers_bracket_lines(wrestler1_id, wrestler2_id)
-    WrestlerServices::SwapWrestlers.new.swap_wrestlers_bracket_lines(wrestler1_id, wrestler2_id)
+    WrestlerServices::SwapWrestlers.new(weight: self).swap_wrestlers_bracket_lines(wrestler1_id, wrestler2_id)
   end
 
   def bracket_size
@@ -120,8 +126,9 @@ class Weight < ApplicationRecord
   end
 
   def pool_full?(pool)
-    current_wrestlers = wrestlers_in_pool(pool)
     max = case pool_bracket_type
+          when 'onePool'
+            6
           when 'twoPoolsToSemi', 'fourPoolsToSemi'
             4
           when 'twoPoolsToFinal'
@@ -129,7 +136,7 @@ class Weight < ApplicationRecord
           when 'fourPoolsToQuarter', 'eightPoolsToQuarter'
             3
           end
-    max == current_wrestlers
+    max.present? && wrestlers_in_pool(pool).size >= max
   end
 
   def pool_rounds(matches)

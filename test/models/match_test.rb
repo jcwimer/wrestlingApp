@@ -43,6 +43,53 @@ class MatchTest < ActiveSupport::TestCase
     assert_includes match.errors[:winner_id], 'cannot be blank'
   end
 
+  test 'point results require winner-first whole scores and the correct margin' do
+    match = matches(:tournament_1_bout_1000)
+    match.assign_attributes(finished: 1, winner_id: match.w2)
+
+    {
+      'Decision' => [%w[1-0 9-2], ['0-0', '1-2', '10-2', '-1-0', '1.5-0', '4-1 extra', "5-1\n", '5-', nil]],
+      'Major' => [%w[10-2 16-2], %w[9-2 17-2]],
+      'Tech Fall' => [%w[17-2 102-2], %w[16-2]]
+    }.each do |win_type, (valid_scores, invalid_scores)|
+      match.win_type = win_type
+      valid_scores.each do |score|
+        match.score = score
+        assert match.valid?, "Expected #{win_type} with #{score.inspect} to be valid"
+      end
+      invalid_scores.each do |score|
+        match.score = score
+        assert_not match.valid?, "Expected #{win_type} with #{score.inspect} to be invalid"
+        assert match.errors[:score].present?
+      end
+    end
+  end
+
+  test 'pin results require a complete elapsed time with valid seconds' do
+    match = matches(:tournament_1_bout_1000)
+    match.assign_attributes(finished: 1, winner_id: match.w1, win_type: 'Pin')
+
+    %w[0:00 2:03 02:03 10:59].each do |score|
+      match.score = score
+      assert match.valid?, "Expected pin with #{score.inspect} to be valid"
+    end
+    [nil, '', '2:60', '2:3', '2:03extra', "2:03\n", '-1:05'].each do |score|
+      match.score = score
+      assert_not match.valid?, "Expected pin with #{score.inspect} to be invalid"
+      assert match.errors[:score].present?
+    end
+  end
+
+  test 'switching to a no-score result clears an omitted score and rejects a supplied score' do
+    match = matches(:tournament_1_bout_1000)
+    match.update_columns(finished: 1, finalized_at: Time.current, winner_id: match.w1, win_type: 'Decision', score: '3-1')
+
+    assert_not match.update(win_type: 'Forfeit', score: '3-1')
+    assert_equal 'Decision', match.reload.win_type
+    assert match.update(win_type: 'Forfeit')
+    assert_equal '', match.reload.score
+  end
+
   test 'finalizing locks tournament mats before the match' do
     match = matches(:tournament_1_bout_1000)
     match.update_columns(finished: 1, winner_id: match.w1, finalized_at: nil, mat_id: nil)

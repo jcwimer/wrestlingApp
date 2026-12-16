@@ -319,7 +319,7 @@ module ActiveSupport
 
     def end_match_extra_points(match, winner)
       match.win_type = 'Decision'
-      match.score = '0-2'
+      match.score = '2-0'
       save_match(match, winner)
     end
 

@@ -1,7 +1,5 @@
 <h3>Tournament Backups</h3>
-<p>You can click on the timestamp to view the backup text. You can manually store this anywhere you'd like and then paste it into the manual import field below.
-Doing this is risky, if the text is formatted incorrectly (like Microsoft Word changing the quotation marks), it will not import properly
-and will also delete all of your current data. It's best to use the create backup function.</p>
+<p>Click a timestamp to view the backup text. Restoring a backup replaces the current tournament data.</p>
 <br>
 <table class="table table-hover table-condensed">
   <thead>
@@ -27,7 +25,8 @@ and will also delete all of your current data. It's best to use the create backu
   </tbody>
 </table>
 <br><br>
-<% if ENV["RAILS_ENV"] == "development" %>
+<% if Rails.env.development? %>
+  <p>Paste unmodified backup text to import a saved copy.</p>
   <%= form_for(:tournament, url: import_manual_tournament_tournament_backups_path(@tournament)) do |f| %>
     <div class="field">
       <%= f.label 'Import text' %><br>

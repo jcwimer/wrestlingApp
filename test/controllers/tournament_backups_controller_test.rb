@@ -177,6 +177,16 @@ class TournamentBackupsControllerTest < ActionController::TestCase
     assert_select 'tbody tr', 0 # Ensure no rows are rendered in the table
   end
 
+  test 'manual import form is hidden outside development' do
+    sign_in users(:one)
+
+    get :index, params: { tournament_id: @tournament.id }
+
+    assert_response :success
+    assert_select 'form[action=?]', import_manual_tournament_tournament_backups_path(@tournament), count: 0
+    assert_select 'a[href=?]', tournament_tournament_backup_path(@tournament, @backup, print: true)
+  end
+
   test 'show action for non-existent backup' do
     sign_in_owner
     assert_raises(ActiveRecord::RecordNotFound) do
@@ -202,9 +212,91 @@ class TournamentBackupsControllerTest < ActionController::TestCase
 
   test 'manual import with blank input' do
     sign_in_owner
-    post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: '' } }
+    assert_no_enqueued_jobs only: WrestlingdevImportJob do
+      post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: '' } }
+    end
+
     assert_redirected_to tournament_tournament_backups_path(@tournament)
     assert_equal 'Import text cannot be blank.', flash[:alert]
+  end
+
+  test 'manual import with nil or omitted text rejects the request without enqueueing' do
+    sign_in_owner
+
+    [{ tournament: { import_text: nil } }, { tournament: {} }, {}].each do |submission|
+      assert_no_enqueued_jobs only: WrestlingdevImportJob do
+        post :import_manual, params: { tournament_id: @tournament.id }.merge(submission)
+      end
+
+      assert_redirected_to tournament_tournament_backups_path(@tournament)
+      assert_equal 'Import text cannot be blank.', flash[:alert]
+    end
+  end
+
+  test 'manual import with malformed JSON rejects the request without enqueueing' do
+    sign_in_owner
+
+    assert_no_enqueued_jobs only: WrestlingdevImportJob do
+      post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: '{"tournament":' } }
+    end
+
+    assert_redirected_to tournament_tournament_backups_path(@tournament)
+    assert_match(/\AFailed to parse JSON:/, flash[:alert])
+  end
+
+  test 'manual import with non-string text rejects the request without enqueueing' do
+    sign_in_owner
+
+    assert_no_enqueued_jobs only: WrestlingdevImportJob do
+      post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: { unexpected: 'data' } } }
+    end
+
+    assert_redirected_to tournament_tournament_backups_path(@tournament)
+    assert_equal 'Import text must be a JSON string.', flash[:alert]
+  end
+
+  test 'manual import rejects JSON without tournament backup data without enqueueing' do
+    sign_in_owner
+    malformed_backup = JSON.parse(Base64.decode64(@backup.backup_data))
+    malformed_backup['tournament']['schools'] = ['invalid school']
+
+    ['null', '{}', '{"tournament":{"attributes":{}}}', malformed_backup.to_json].each do |import_text|
+      assert_no_enqueued_jobs only: WrestlingdevImportJob do
+        post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: import_text } }
+      end
+
+      assert_redirected_to tournament_tournament_backups_path(@tournament)
+      assert_equal 'Import data is not a tournament backup.', flash[:alert]
+    end
+  end
+
+  test 'manual import rejects a wrestler missing its nested school or weight without enqueueing' do
+    sign_in_owner
+
+    %w[school weight].each do |association|
+      backup_data = JSON.parse(Base64.decode64(@backup.backup_data))
+      backup_data.dig('tournament', 'wrestlers').first.delete(association)
+
+      assert_no_enqueued_jobs only: WrestlingdevImportJob do
+        post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: backup_data.to_json } }
+      end
+
+      assert_redirected_to tournament_tournament_backups_path(@tournament)
+      assert_equal 'Import data is not a tournament backup.', flash[:alert]
+    end
+  end
+
+  test 'manual import accepts a legacy backup without tournament posts and with an empty match slot' do
+    sign_in_owner
+    backup_data = JSON.parse(Base64.decode64(@backup.backup_data))
+    backup_data['tournament'].delete('tournament_posts')
+    backup_data.dig('tournament', 'matches') << nil
+
+    assert_enqueued_with(job: WrestlingdevImportJob, args: [@tournament, backup_data]) do
+      post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: backup_data.to_json } }
+    end
+
+    assert_redirected_to tournament_path(@tournament)
   end
 
   test 'manual import restores associations' do
@@ -213,7 +305,11 @@ class TournamentBackupsControllerTest < ActionController::TestCase
     matches_count = @tournament.matches.count
     sign_in_owner
     valid_backup_data = Base64.decode64(@backup.backup_data)
-    post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: valid_backup_data } }
+    perform_enqueued_jobs only: WrestlingdevImportJob do
+      assert_performed_with(job: WrestlingdevImportJob, args: [@tournament, JSON.parse(valid_backup_data)]) do
+        post :import_manual, params: { tournament_id: @tournament.id, tournament: { import_text: valid_backup_data } }
+      end
+    end
 
     @tournament.reload
     assert_equal schools_count, @tournament.schools.count

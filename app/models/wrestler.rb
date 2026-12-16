@@ -14,6 +14,9 @@ class Wrestler < ApplicationRecord
   attr_accessor :pool_advance_points, :original_id, :swap_id
 
   validates :name, :weight_id, :school_id, presence: true # rubocop:disable Rails/RedundantPresenceValidationOnBelongsTo
+  validates :original_seed, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true, on: :original_seed
+  validates :offical_weight, numericality: { greater_than: 0, less_than: 10**14 }, allow_nil: true, on: :offical_weight
+  validate :official_weight_fits_scale, on: :offical_weight
   after_commit :invalidate_cached_views, on: %i[create update]
   after_commit :advance_medical_forfeits, on: %i[create update], if: :saved_change_to_auto_medical_forfeit?
 
@@ -26,6 +29,15 @@ class Wrestler < ApplicationRecord
   end
 
   private
+
+  def official_weight_fits_scale
+    return if errors[:offical_weight].any?
+
+    entered_weight = BigDecimal(offical_weight_before_type_cast.to_s, exception: false)
+    return if entered_weight.nil? || entered_weight == entered_weight.round(1)
+
+    errors.add(:offical_weight, 'must have at most one decimal place')
+  end
 
   def advance_medical_forfeits
     return unless auto_medical_forfeit?

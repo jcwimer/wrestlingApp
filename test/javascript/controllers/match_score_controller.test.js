@@ -313,4 +313,71 @@ describe("match score controller", () => {
     expect(controller.validateForm()).toBe(true)
     expect(controller.submitButtonTarget.disabled).toBe(false)
   })
+
+  it.each([
+    ["Decision", "1", "0", true],
+    ["Decision", "9", "2", true],
+    ["Decision", "10", "2", false],
+    ["Major", "9", "2", false],
+    ["Major", "10", "2", true],
+    ["Major", "16", "2", true],
+    ["Major", "17", "2", false],
+    ["Tech Fall", "16", "2", false],
+    ["Tech Fall", "17", "2", true],
+    ["Tech Fall", "9007199254741008", "9007199254740993", true],
+    ["Decision", "2", "2", false],
+    ["Decision", "4", "", false],
+    ["Decision", "4", "-1", false],
+    ["Decision", "4.5", "2", false],
+    ["Decision", "4abc", "2", false],
+    ["Decision", "4", " 2", false]
+  ])("validates %s with score %s-%s", (winType, winner, loser, valid) => {
+    const controller = buildController()
+    controller.winTypeTarget.value = winType
+    controller.winnerSelectTarget.value = "11"
+    controller.winnerScoreValue = winner
+    controller.loserScoreValue = loser
+
+    controller.updateScoreInput()
+
+    expect(controller.submitButtonTarget.disabled).toBe(!valid)
+    expect(controller.finalScoreFieldTarget.value).toBe(`${winner}-${loser}`)
+  })
+
+  it("validates the elapsed pin time as it is edited", () => {
+    const controller = buildController()
+    controller.winTypeTarget.value = "Pin"
+    controller.winnerSelectTarget.value = "11"
+    controller.pinMinutesValue = "10"
+    controller.pinSecondsValue = "59"
+    controller.updateScoreInput()
+    const seconds = controller.dynamicScoreInputTarget.querySelector("#seconds")
+
+    expect(controller.submitButtonTarget.disabled).toBe(false)
+    for (const invalidSeconds of ["", "60", "-1", "1.5", "05x"]) {
+      seconds.value = invalidSeconds
+      seconds.listeners.input()
+      expect(controller.submitButtonTarget.disabled).toBe(true)
+    }
+
+    seconds.value = "5"
+    seconds.listeners.input()
+    expect(controller.finalScoreFieldTarget.value).toBe("10:05")
+    expect(controller.submitButtonTarget.disabled).toBe(false)
+  })
+
+  it("permits a blank overtime and requires a winner except for a double bye", () => {
+    const controller = buildController()
+    controller.winTypeTarget.value = "BYE"
+    controller.updateScoreInput()
+
+    expect(controller.submitButtonTarget.disabled).toBe(true)
+    controller.doubleByeValue = true
+    expect(controller.validateForm()).toBe(true)
+
+    controller.overtimeSelectTarget.value = "invalid"
+    expect(controller.validateForm()).toBe(false)
+    controller.overtimeSelectTarget.value = "SV-1"
+    expect(controller.validateForm()).toBe(true)
+  })
 })

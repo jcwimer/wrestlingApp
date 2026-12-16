@@ -1,21 +1,13 @@
-<% if can? :manage, @tournament %> 
+<% if can? :manage, @tournament %>
+  <% locked = @weight.bracket_edits_locked? %>
   <h3>Tournament Director Bracket Actions</h3>
+  <% if locked %>
+    <p>Bracket edits are locked after the first non-BYE result in this weight class.</p>
+  <% end %>
   <table class="table">
     <tr>
       <td>
-        <strong>Swap Bracket Position</strong>
-        <%= form_for(Wrestler.new, url: swap_wrestlers_path(@tournament)) do |f| %>
-          <div class="field">
-            <%= f.label 'Wrestler 1' %><br>
-            <%= f.collection_select :original_id, @weight.wrestlers, :id, :name %>
-          </div>
-          <div class="field">
-            <%= f.label 'Wrestler 2' %><br>
-            <%= f.collection_select :swap_id, @weight.wrestlers, :id, :name %>
-          </div>
-          <br>
-          <%= submit_tag "Swap", :class=>"btn btn-success"%>
-        <% end %>  
+        <%= render "bracket_swap_form", locked: locked %>
       </td>
     </tr>
   </table>

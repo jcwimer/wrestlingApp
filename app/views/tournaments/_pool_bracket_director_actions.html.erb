@@ -1,36 +1,34 @@
-<% if can? :manage, @tournament %> 
+<% if can? :manage, @tournament %>
+  <% locked = @weight.bracket_edits_locked? %>
+  <% destinations = locked ? [] : @weight.pools_with_bye %>
   <h3>Tournament Director Bracket Actions</h3>
+  <% if locked %>
+    <p>Bracket edits are locked after the first non-BYE result in this weight class.</p>
+  <% end %>
   <table class="table">
     <tr>
       <td>
-        <strong>Swap Bracket Position</strong>
-        <%= form_for(Wrestler.new, url: swap_wrestlers_path(@tournament)) do |f| %>
-          <div class="field">
-            <%= f.label 'Wrestler 1' %><br>
-            <%= f.collection_select :original_id, @weight.wrestlers, :id, :name %>
-          </div>
-          <div class="field">
-            <%= f.label 'Wrestler 2' %><br>
-            <%= f.collection_select :swap_id, @weight.wrestlers, :id, :name %>
-          </div>
-          <br>
-          <%= submit_tag "Swap", :class=>"btn btn-success"%>
-        <% end %>  
+        <%= render "bracket_swap_form", locked: locked %>
       </td>
       <td>
         <strong>Move wrestler to pool with a bye</strong>
+        <% if !locked && destinations.empty? %>
+          <p>No pools with a bye are available in this weight class.</p>
+        <% end %>
         <%= form_tag '/wrestlers/update_pool' do %>
-          <div class="field">
-            <%= label_tag 'Wrestler to move' %><br>
-            <%= collection_select(:wrestler, :id, @weight.wrestlers, :id, :name) %>
-          </div>
-          <div class="field">
-            <%= label_tag 'Pool to move to' %><br>
-            <%= select :wrestler, :pool, @weight.pools_with_bye %>
-          </div>
-          <br>
-          <%= submit_tag "Move", :class=>"btn btn-success"%>
-        <% end %>  
+          <%= tag.fieldset disabled: locked || destinations.empty? do %>
+            <div class="field">
+              <%= label_tag :wrestler_id, 'Wrestler to move' %><br>
+              <%= collection_select(:wrestler, :id, @weight.wrestlers, :id, :name, include_blank: true) %>
+            </div>
+            <div class="field">
+              <%= label_tag :wrestler_pool, 'Pool to move to' %><br>
+              <%= select :wrestler, :pool, destinations, include_blank: true %>
+            </div>
+            <br>
+            <%= submit_tag "Move", class: "btn btn-success" %>
+          <% end %>
+        <% end %>
       </td>
       <td>
         <strong>Rerun getting pool placement</strong>
@@ -38,7 +36,7 @@
         <%= form_tag "/weights/#{@weight.id}/pool_order", :method => :post do %>
           <div class="field">
             <%= label_tag 'Pool to place' %><br>
-            <%= select_tag :pool_to_order, options_for_select((1..@weight.pools).step(1).to_a) %>
+            <%= select_tag :pool_to_order, options_for_select(1..@weight.pools.to_i) %>
           </div>
           <br>
           <%= submit_tag "Get Pool Placement", :class=>"btn btn-success"%>

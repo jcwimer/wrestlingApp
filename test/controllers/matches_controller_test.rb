@@ -97,6 +97,7 @@ class MatchesControllerTest < ActionController::TestCase
     sign_in_owner
     get_edit
     success
+    assert_select 'input[type=submit]:not([onclick])'
   end
 
   test 'logged in user should not get edit match page if not owner' do
@@ -413,6 +414,62 @@ class MatchesControllerTest < ActionController::TestCase
     sign_in_owner
     post_update_from_match_edit
     assert_redirected_to "/tournaments/#{@tournament.id}/matches"
+  end
+
+  test 'participant edits reject duplicates and wrestlers from another weight, and allow empty slots' do
+    sign_in_owner
+    original_w2 = @match.w2
+    out_of_weight = Wrestler.where.not(weight_id: @match.weight_id).first
+
+    [@match.w1, out_of_weight.id, "#{original_w2}invalid"].each do |id|
+      patch :update, params: { id: @match.id, match: { w2: id }, format: :json }
+      assert_response :unprocessable_content
+      assert_equal original_w2, @match.reload.w2
+    end
+
+    patch :update, params: { id: @match.id, match: { w2: '' }, format: :json }
+    assert_response :no_content
+    assert_nil @match.reload.w2
+  end
+
+  test 'a finished match cannot have its participants changed even if the request also reopens it' do
+    sign_in_owner
+    @match.update_columns(finished: 1, winner_id: @match.w1, win_type: 'Decision', score: '3-1')
+    original_w2 = @match.w2
+    replacement = @match.wrestlers.where.not(id: [@match.w1, @match.w2]).first
+
+    patch :update, params: { id: @match.id, match: { w2: replacement.id, finished: 0 }, format: :json }
+
+    assert_response :unprocessable_content
+    assert_equal original_w2, @match.reload.w2
+    assert_equal 1, @match.finished
+  end
+
+  test 'unrelated updates do not revalidate a legacy result' do
+    sign_in_owner
+    @match.update_columns(finished: 1, winner_id: @match.w1, win_type: 'Decision', score: '0-3', overtime_type: 'Legacy')
+
+    patch :update, params: { id: @match.id, match: { w1_stat: 'T3' }, format: :json }
+
+    assert_response :no_content
+    assert_equal 'T3', @match.reload.w1_stat
+    assert_equal '0-3', @match.score
+    assert_equal 'Legacy', @match.overtime_type
+  end
+
+  test 'result updates accept optional overtime and clear an explicitly blank score for a no-score win' do
+    sign_in_owner
+    @match.update_columns(finished: 1, finalized_at: Time.current, winner_id: @match.w1, win_type: 'Decision', score: '3-1')
+
+    patch :update, params: { id: @match.id, match: { win_type: 'DQ', score: '', overtime_type: 'invalid' }, format: :json }
+    assert_response :unprocessable_content
+    assert_equal '3-1', @match.reload.score
+
+    patch :update, params: { id: @match.id, match: { win_type: 'DQ', score: '', overtime_type: '' }, format: :json }
+    assert_response :no_content
+    assert_equal 'DQ', @match.reload.win_type
+    assert_equal '', @match.score
+    assert_equal '', @match.overtime_type
   end
 
   test 'should redirect to all matches when posting a match update from match stat for a queued mat match' do

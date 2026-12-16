@@ -491,8 +491,8 @@ class PoolAdvancementTest < ActionDispatch::IntegrationTest
   test 'Pool order uses total decision point differential' do
     complete_three_way_tie(
       'Test1-Test2' => %w[Decision 2-1],
-      'Test2-Test3' => %w[Decision 10-1],
-      'Test1-Test3' => %w[Decision 10-1]
+      'Test2-Test3' => %w[Decision 8-1],
+      'Test1-Test3' => %w[Decision 8-1]
     )
 
     wrestler = Wrestler.find(translate_name_to_id('Test2'))
@@ -509,7 +509,7 @@ class PoolAdvancementTest < ActionDispatch::IntegrationTest
 
     # Match results
     # Test1 is the best wrestler but got injured after round 1 and forfeited out
-    end_match_custom(match_wrestler_vs('Test3', 'Test4'), 'Tech Fall', '0-16', 'Test3')
+    end_match_custom(match_wrestler_vs('Test3', 'Test4'), 'Tech Fall', '16-0', 'Test3')
     end_match_custom(match_wrestler_vs('Test2', 'Test3'), 'Pin', '0:35', 'Test3')
 
     end_match_custom(match_wrestler_vs('Test2', 'Test4'), 'Pin', '1:13', 'Test4')
@@ -538,7 +538,7 @@ class PoolAdvancementTest < ActionDispatch::IntegrationTest
 
     # Match results
     # Test1 is the best wrestler but got injured after round 1 and forfeited out
-    end_match_custom(match_wrestler_vs('Test1', 'Test2'), 'Tech Fall', '0-16', 'Test2')
+    end_match_custom(match_wrestler_vs('Test1', 'Test2'), 'Tech Fall', '16-0', 'Test2')
 
     assert Wrestler.find(translate_name_to_id('Test2')).pool_placement == 1
     assert Wrestler.find(translate_name_to_id('Test1')).pool_placement == 2

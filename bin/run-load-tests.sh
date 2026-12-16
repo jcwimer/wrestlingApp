@@ -8,7 +8,7 @@ bash deploy/deploy-test.sh
 
 cd loadtests
 ${COMPOSE} build
-BASE_URL=http://host.docker.internal TEST_DURATION_SECONDS=600 ${COMPOSE} run --rm gatling
+BASE_URL=http://host.docker.internal TEST_DURATION_SECONDS=600 TOURNAMENT_COUNT=5 ${COMPOSE} run --rm gatling
 
 cd ..
 ${COMPOSE} -f deploy/docker-compose-test.yml down

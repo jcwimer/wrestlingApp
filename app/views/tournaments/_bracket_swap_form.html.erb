@@ -1,0 +1,15 @@
+<strong>Swap Bracket Position</strong>
+<%= form_for(Wrestler.new, url: swap_wrestlers_path(@tournament)) do |f| %>
+  <%= tag.fieldset disabled: locked do %>
+    <div class="field">
+      <%= f.label :original_id, 'Wrestler 1' %><br>
+      <%= f.collection_select :original_id, @weight.wrestlers, :id, :name, include_blank: true %>
+    </div>
+    <div class="field">
+      <%= f.label :swap_id, 'Wrestler 2' %><br>
+      <%= f.collection_select :swap_id, @weight.wrestlers, :id, :name, include_blank: true %>
+    </div>
+    <br>
+    <%= f.submit "Swap", class: "btn btn-success" %>
+  <% end %>
+<% end %>

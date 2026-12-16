@@ -43,6 +43,56 @@ class MatPageRedirectFlowTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "value=\"#{stat_mat_path(@mat)}\""
   end
 
+  test 'an invalid result does not save stats, finalize the match, or advance the queue' do
+    log_in(@owner)
+
+    assert_no_enqueued_jobs do
+      patch match_path(@queue1_match, format: :json), params: {
+        match: { score: '10-2', win_type: 'Decision', winner_id: @queue1_match.w2, finished: 1, w1_stat: 'T3' }
+      }, as: :json
+    end
+
+    assert_response :unprocessable_content
+    assert response.parsed_body['score'].present?
+    @queue1_match.reload
+    assert_nil @queue1_match.finished
+    assert_nil @queue1_match.finished_at
+    assert_nil @queue1_match.finalized_at
+    assert_nil @queue1_match.winner_id
+    assert_nil @queue1_match.w1_stat
+    assert_equal @mat.id, @queue1_match.mat_id
+    assert_equal [@queue1_match.id, @queue2_match.id], @mat.reload.queue_match_ids.compact
+  end
+
+  test 'mat assignment distinguishes omitted and blank mat and validates selected queue and tournament' do
+    log_in(@owner)
+    foreign_mat = tournaments(:two).mats.create!(name: 'Other tournament mat')
+    assignment_path = update_assignment_match_path(@queue1_match)
+    original_queue = @mat.queue_match_ids
+
+    patch assignment_path, params: { match: { queue_position: '2' } }
+    assert_equal original_queue, @mat.reload.queue_match_ids
+    assert_equal @mat.id, @queue1_match.reload.mat_id
+
+    [{ mat_id: @mat.id }, { mat_id: @mat.id, queue_position: '5' },
+     { mat_id: foreign_mat.id, queue_position: '2' }].each do |assignment|
+      patch assignment_path, params: { match: assignment }
+      assert_redirected_to edit_assignment_match_path(@queue1_match)
+      assert_equal original_queue, @mat.reload.queue_match_ids
+      assert_equal @mat.id, @queue1_match.reload.mat_id
+    end
+
+    patch assignment_path, params: { match: { mat_id: @mat.id, queue_position: '2' } }
+    assert_redirected_to "/tournaments/#{@tournament.id}/matches"
+    assert_equal @queue1_match.id, @mat.reload.queue2
+
+    patch assignment_path, params: { match: { mat_id: '', queue_position: '2' } }
+    assert_redirected_to "/tournaments/#{@tournament.id}/matches"
+    assert_nil @queue1_match.reload.mat_id
+    assert_not_includes @mat.reload.queue_match_ids, @queue1_match.id
+    assert_equal @queue2_match.id, @mat.queue1
+  end
+
   test 'mat state update redirects back to mat state and shows next queued match immediately' do
     log_in(@owner)
 
