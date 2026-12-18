@@ -31,6 +31,15 @@ class TournamentTest < ActiveSupport::TestCase
     assert_equal %i[date name tournament_type address director director_email], tourney.errors.attribute_names
   end
 
+  test 'weight replacement rolls back if a new weight fails to save' do
+    tournament = tournaments(:one)
+    existing_ids = -> { [tournament.weights.ids, tournament.wrestlers.ids, tournament.matches.ids] }
+
+    assert_no_changes existing_ids do
+      assert_raises(ActiveRecord::RecordInvalid) { tournament.create_pre_defined_weights([110, nil]) }
+    end
+  end
+
   # Pool to bracket match_generation_error
   test 'Tournament pool to bracket match generation errors with less than two wrestlers' do
     create_a_tournament_with_single_weight('Pool to bracket', 1)

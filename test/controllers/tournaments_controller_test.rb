@@ -326,19 +326,19 @@ class TournamentsControllerTest < ActionController::TestCase
 
   test 'logged in tournament owner can create custom weights' do
     sign_in_owner
-    get :create_custom_weights, params: { id: 1, customValue: 'hs' }
-    assert_redirected_to '/tournaments/1'
+    post :create_custom_weights, params: { id: @tournament.id, customValue: Weight::HS_WEIGHT_CLASSES }
+    assert_redirected_to @tournament
   end
 
   test 'logged in non tournament owner cannot create custom weights' do
     sign_in_non_owner
-    get :create_custom_weights, params: { id: 1, customValue: 'hs' }
+    post :create_custom_weights, params: { id: @tournament.id, customValue: Weight::HS_WEIGHT_CLASSES }
     redirect
   end
 
   test 'logged in school delegate cannot create custom weights' do
     sign_in_school_delegate
-    get :create_custom_weights, params: { id: 1, customValue: 'hs' }
+    post :create_custom_weights, params: { id: @tournament.id, customValue: Weight::HS_WEIGHT_CLASSES }
     redirect
   end
 
@@ -792,7 +792,7 @@ class TournamentsControllerTest < ActionController::TestCase
     @tournament.save
     get_up_matches
     success
-    assert_includes response.body, 'turbo-cable-stream-source'
+    assert_select 'turbo-cable-stream-source[channel="TournamentStreamsChannel"][data-tournament-id=?]:not([signed-stream-name])', @tournament.id.to_s
     assert_includes response.body, 'data-controller="up-matches-connection"'
     assert_includes response.body, 'up-matches-cable-status-indicator'
     assert_not_includes response.body, 'This page reloads every 30s'
@@ -1048,8 +1048,8 @@ class TournamentsControllerTest < ActionController::TestCase
 
   test 'logged in tournament delegate can create custom weights' do
     sign_in_delegate
-    get :create_custom_weights, params: { id: 1, customValue: 'hs' }
-    assert_redirected_to '/tournaments/1'
+    post :create_custom_weights, params: { id: @tournament.id, customValue: Weight::MS_GIRLS_WEIGHT_CLASSES }
+    assert_redirected_to @tournament
   end
 
   test 'logged in tournament delegate can access weigh_ins' do

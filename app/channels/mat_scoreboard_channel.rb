@@ -6,7 +6,7 @@ class MatScoreboardChannel < ApplicationCable::Channel
     return reject unless @mat
     return reject unless can?(:read, @mat.tournament)
 
-    stream_for @mat
+    stream_tournament(self.class.broadcasting_for(@mat), @mat.tournament_id)
     transmit(scoreboard_payload(@mat))
   end
 

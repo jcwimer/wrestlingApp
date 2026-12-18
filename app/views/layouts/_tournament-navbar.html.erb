@@ -22,7 +22,7 @@
               <li><%= link_to "Team Scores", "/tournaments/#{@tournament.id}/team_scores" %></li>
               <li><%= link_to "All Match Results", "/tournaments/#{@tournament.id}/all_results" %></li>
               <li><strong>Brackets</strong></li>
-              <% @tournament.weights.sort_by{|weight| weight.max }.each do |weight| %>
+              <% @tournament.weights.select(&:persisted?).sort_by(&:max).each do |weight| %>
                 <li><%= link_to "#{weight.max}", "/tournaments/#{@tournament.id}/brackets/#{weight.id}" %></li>
               <% end %>
               <li><%= link_to "All Brackets (Printable)", "/tournaments/#{@tournament.id}/all_brackets?print=true", target: :_blank %></li>

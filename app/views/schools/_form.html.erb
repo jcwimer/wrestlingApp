@@ -21,8 +21,8 @@
     <%= f.email_field :email %>
   </div>
   
-<% if @school %>
-      <%= f.hidden_field :tournament_id, :value => @tournament.id %>
+  <% if @school.new_record? %>
+    <%= f.hidden_field :tournament_id %>
   <% end %>
 <br>
 

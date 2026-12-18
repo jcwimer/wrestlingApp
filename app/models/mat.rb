@@ -201,7 +201,7 @@ class Mat < ApplicationRecord
 
   def broadcast_legacy_mat_view
     Turbo::StreamsChannel.broadcast_update_to(
-      self,
+      TournamentStreamsChannel.broadcasting_for(self),
       target: dom_id(self, :current_match),
       partial: 'mats/current_match',
       locals: { mat: self, match: queue1_match, next_match: queue2_match, show_next_bout_button: true }

@@ -16,7 +16,7 @@ class MatsControllerTest < ActionController::TestCase
   end
 
   def create
-    post :create, params: { mat: { name: 'Mat100', tournament_id: 1 } }
+    post :create, params: { mat: { name: 'Mat100', tournament_id: @tournament.id } }
   end
 
   def post_assign_next_match
@@ -124,6 +124,7 @@ class MatsControllerTest < ActionController::TestCase
     sign_in_owner
     get_edit
     success
+    assert_select 'input[name="mat[tournament_id]"]', count: 0
   end
 
   test 'logged in tournament delegate should get edit mat page' do
@@ -176,11 +177,12 @@ class MatsControllerTest < ActionController::TestCase
     sign_in_owner
 
     assert_no_difference 'Mat.count' do
-      patch :update, params: { id: @mat.id, mat: { name: 'Renamed mat', tournament_id: @tournament.id } }
+      patch :update, params: { id: @mat.id, mat: { name: 'Renamed mat' } }
     end
 
     assert_redirected_to tournament_path(@tournament)
     assert_equal 'Renamed mat', @mat.reload.name
+    assert_equal @tournament.id, @mat.tournament_id
   end
 
   test 'editing a mat cannot move it into a tournament the owner cannot manage' do
@@ -197,6 +199,18 @@ class MatsControllerTest < ActionController::TestCase
     assert_not_equal 'Moved mat', @mat.name
   end
 
+  test 'editing a mat cannot move it between tournaments with the same owner' do
+    sign_in_owner
+    destination = tournaments(:two)
+    assert_equal @tournament.user_id, destination.user_id
+
+    assert_no_changes -> { @mat.reload.attributes.slice('name', 'tournament_id') } do
+      patch :update, params: { id: @mat.id, mat: { name: 'Moved mat', tournament_id: destination.id } }
+    end
+
+    redirect
+  end
+
   test 'logged in tournament delegate should post update mat' do
     sign_in_tournament_delegate
     post_update
@@ -207,8 +221,13 @@ class MatsControllerTest < ActionController::TestCase
     sign_in_owner
     new
     success
-    create
-    assert_redirected_to tournament_path(@mat.tournament_id)
+    assert_select 'input[type=hidden][name="mat[tournament_id]"][value=?]', @tournament.id.to_s
+
+    assert_difference -> { @tournament.mats.where(name: 'Mat100').count }, 1 do
+      create
+    end
+
+    assert_redirected_to tournament_path(@tournament)
   end
 
   test 'logged in tournament delegate can create a new mat' do
@@ -223,7 +242,9 @@ class MatsControllerTest < ActionController::TestCase
     sign_in_non_owner
     new
     redirect
-    create
+    assert_no_difference 'Mat.count' do
+      create
+    end
     redirect
   end
 

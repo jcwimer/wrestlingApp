@@ -16,8 +16,8 @@
     <%= f.number_field :max, step: :any %>
   </div>
 
-  <% if @weight %>
-      <%= f.hidden_field :tournament_id, :value => @tournament.id %>
+  <% if @weight.new_record? %>
+    <%= f.hidden_field :tournament_id %>
   <% end %>
   <br>
   <div class="actions">

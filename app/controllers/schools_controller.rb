@@ -2,7 +2,6 @@
 
 class SchoolsController < ApplicationController
   before_action :set_school, only: %i[show edit update destroy stats]
-  before_action :check_access_director, only: %i[new create destroy]
   before_action :check_access_delegate, only: %i[update edit]
   before_action :check_read_access, only: %i[show stats]
 
@@ -37,10 +36,9 @@ class SchoolsController < ApplicationController
 
   # GET /schools/new
   def new
-    @school = School.new
-    return unless params[:tournament]
-
-    @tournament = Tournament.find(params.require(:tournament))
+    @tournament = Tournament.find(params[:tournament]) if params[:tournament].present?
+    authorize! :manage, @tournament
+    @school = @tournament.schools.build
   end
 
   # GET /schools/1/edit
@@ -51,8 +49,10 @@ class SchoolsController < ApplicationController
   # POST /schools
   # POST /schools.json
   def create
-    @school = School.new(school_params)
-    @tournament = Tournament.find(school_params[:tournament_id])
+    attributes = school_params
+    @tournament = Tournament.find(attributes.delete(:tournament_id))
+    authorize! :manage, @tournament
+    @school = @tournament.schools.build(attributes)
     respond_to do |format|
       if @school.save
         format.html { redirect_to @tournament, notice: 'School was successfully created.' }
@@ -68,11 +68,12 @@ class SchoolsController < ApplicationController
   # PATCH/PUT /schools/1.json
   def update
     @tournament = @school.tournament
-    destination_id = school_params[:tournament_id]
-    authorize! :manage, Tournament.find(destination_id) if destination_id.present? && destination_id.to_s != @tournament.id.to_s
+    attributes = school_params
+    tournament_id = attributes.delete(:tournament_id)
+    raise CanCan::AccessDenied if tournament_id.present? && tournament_id.to_s != @tournament.id.to_s
 
     respond_to do |format|
-      if @school.update(school_params)
+      if @school.update(attributes)
         format.html { redirect_to @tournament, notice: 'School was successfully updated.' }
         format.json { head :no_content }
       else
@@ -85,7 +86,8 @@ class SchoolsController < ApplicationController
   # DELETE /schools/1
   # DELETE /schools/1.json
   def destroy
-    @tournament = @school.tournament
+    @tournament = @school&.tournament
+    authorize! :manage, @tournament
     @school.destroy_with_dependents!
     TournamentCacheInvalidator.generation_completed(@tournament.id)
     respond_to do |format|
@@ -119,18 +121,6 @@ class SchoolsController < ApplicationController
   # Never trust parameters from the scary internet, only allow the white list through.
   def school_params
     params.require(:school).permit(:name, :email, :score, :tournament_id)
-  end
-
-  def check_access_director
-    if params[:tournament].present?
-      @tournament = Tournament.find(params.require(:tournament))
-    elsif params[:school].present?
-      @tournament = Tournament.find(school_params[:tournament_id])
-    elsif @school
-      @tournament = @school.tournament
-    end
-
-    authorize! :manage, @tournament
   end
 
   def check_access_delegate

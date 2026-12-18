@@ -3,6 +3,7 @@ import NavbarCollapseController from "../../../app/assets/javascripts/controller
 import DropdownController from "../../../app/assets/javascripts/controllers/dropdown_controller.js"
 import DismissController from "../../../app/assets/javascripts/controllers/dismiss_controller.js"
 import CollapseController from "../../../app/assets/javascripts/controllers/collapse_controller.js"
+import UpMatchesConnectionController from "../../../app/assets/javascripts/controllers/up_matches_connection_controller.js"
 
 function makeClassList(initial = []) {
   const classes = new Set(initial)
@@ -94,5 +95,45 @@ describe("collapse controller", () => {
 
     expect(controller.panelTarget.classList.toggle).toHaveBeenCalledWith("wd-collapse--open")
     expect(controller.toggleTarget.setAttribute).toHaveBeenCalledWith("aria-expanded", true)
+  })
+})
+
+describe("bout board connection status", () => {
+  it("reflects the Turbo stream connection without opening another subscription", () => {
+    const controller = new UpMatchesConnectionController()
+    const hasAttribute = vi.fn().mockReturnValue(false)
+    controller.hasStreamTarget = true
+    controller.streamTarget = { hasAttribute }
+    controller.hasStatusIndicatorTarget = true
+    controller.statusIndicatorTarget = { classList: makeClassList() }
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    let updateStatus
+    vi.stubGlobal("MutationObserver", class {
+      constructor(callback) {
+        updateStatus = callback
+        this.observe = observe
+        this.disconnect = disconnect
+      }
+    })
+
+    try {
+      controller.connect()
+      expect(observe).toHaveBeenCalledWith(controller.streamTarget, { attributeFilter: ["connected"] })
+      expect(controller.statusIndicatorTarget.innerText).toMatch(/Connecting/)
+
+      hasAttribute.mockReturnValue(true)
+      updateStatus()
+      expect(controller.statusIndicatorTarget.innerText).toMatch(/Connected/)
+
+      hasAttribute.mockReturnValue(false)
+      updateStatus()
+      expect(controller.statusIndicatorTarget.innerText).toMatch(/Disconnected/)
+
+      controller.disconnect()
+      expect(disconnect).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -17,7 +17,10 @@ class SessionsController < ApplicationController
   end
 
   def destroy
-    session.delete(:user_id)
+    user = current_user
+    session_id = session.id.public_id if user
+    reset_session
+    ActionCable.server.remote_connections.where(current_user: user, session_id: session_id).disconnect(reconnect: false) if user
     redirect_to root_path, notice: 'Logged out successfully'
   end
 end

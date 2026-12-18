@@ -104,6 +104,9 @@ class PasswordResetsControllerTest < ActionController::TestCase
     assert_not_equal old_digest, @user.reload.password_digest
     assert @user.authenticate('newpassword')
     assert_not @user.authenticate('password')
+    assert_nil @user.reset_digest
+    assert_nil @user.reset_sent_at
+    assert_not @user.authenticated?(:reset, user.reset_token)
     assert_equal @user.id, session[:user_id]
     assert_not_nil flash[:notice]
     assert_redirected_to root_url
@@ -153,6 +156,7 @@ class PasswordResetsControllerTest < ActionController::TestCase
       assert_select '.error_explanation li', text: error
       assert_equal attributes, @user.reload.attributes
       assert @user.authenticate('password')
+      assert @user.authenticated?(:reset, @user.reset_token)
       assert_nil session[:user_id]
     end
   end

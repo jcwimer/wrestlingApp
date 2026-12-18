@@ -16,10 +16,10 @@
     <%= f.text_field :name %>
   </div>
 
-<% if @tournament %>
-      <%= f.hidden_field :tournament_id, :value => @tournament.id %>
-<% end %>
-<br>
+  <% if @mat.new_record? %>
+    <%= f.hidden_field :tournament_id %>
+  <% end %>
+  <br>
   <div class="actions">
     <%= f.submit 'Submit', :class=>"btn btn-success" %>
   </div>

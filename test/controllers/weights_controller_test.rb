@@ -14,7 +14,7 @@ class WeightsControllerTest < ActionController::TestCase
   end
 
   def create
-    post :create, params: { weight: { max: 60_000, tournament_id: 1 } }
+    post :create, params: { weight: { max: 60_000, tournament_id: @tournament.id } }
   end
 
   def new
@@ -83,6 +83,7 @@ class WeightsControllerTest < ActionController::TestCase
     sign_in_owner
     get_edit
     success
+    assert_select 'input[name="weight[tournament_id]"]', count: 0
   end
 
   test 'logged in tournament delegate should get edit weight page' do
@@ -141,6 +142,7 @@ class WeightsControllerTest < ActionController::TestCase
     sign_in_owner
     new
     success
+    assert_select 'input[type=hidden][name="weight[tournament_id]"][value=?]', @tournament.id.to_s
     create
     assert_redirected_to tournament_path(@weight.tournament_id)
   end
@@ -157,6 +159,18 @@ class WeightsControllerTest < ActionController::TestCase
     assert_equal @tournament.id, weight.tournament_id
   end
 
+  test 'tournament owner can update a weight without submitting its tournament' do
+    sign_in_owner
+
+    assert_no_difference 'Weight.count' do
+      patch :update, params: { id: @weight.id, weight: { max: '60000' } }
+    end
+
+    assert_redirected_to tournament_path(@tournament)
+    assert_equal 60_000, @weight.reload.max
+    assert_equal @tournament.id, @weight.tournament_id
+  end
+
   test 'tournament owner can update a weight with full form parameters' do
     sign_in_owner
 
@@ -165,6 +179,18 @@ class WeightsControllerTest < ActionController::TestCase
     assert_redirected_to tournament_path(@tournament)
     assert_equal 60_000, @weight.reload.max
     assert_equal @tournament.id, @weight.tournament_id
+  end
+
+  test 'editing a weight cannot move it between tournaments with the same owner' do
+    sign_in_owner
+    destination = tournaments(:two)
+    assert_equal @tournament.user_id, destination.user_id
+
+    assert_no_changes -> { @weight.reload.attributes.slice('max', 'tournament_id') } do
+      patch :update, params: { id: @weight.id, weight: { max: '60000', tournament_id: destination.id } }
+    end
+
+    redirect
   end
 
   test 'tournament owner can read a weight with full form parameters' do
@@ -187,7 +213,9 @@ class WeightsControllerTest < ActionController::TestCase
     sign_in_non_owner
     new
     redirect
-    create
+    assert_no_difference 'Weight.count' do
+      create
+    end
     redirect
   end
 

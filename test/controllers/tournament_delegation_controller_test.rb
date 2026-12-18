@@ -89,6 +89,44 @@ class TournamentDelegationControllerTest < ActionController::TestCase
     assert_equal 'Select a valid user and a school in this tournament to delegate school permissions.', flash[:alert]
   end
 
+  test 'tournament delegation removal is scoped even when both tournaments have the same owner' do
+    sign_in users(:one)
+    other_tournament = tournaments(:two)
+    other_delegate = other_tournament.delegates.create!(user: @user)
+    local_delegate = tournament_delegates(:one)
+
+    assert_difference -> { @tournament.delegates.count }, -1 do
+      assert_no_difference -> { other_tournament.delegates.count } do
+        delete :remove_delegate, params: { id: @tournament.id, delegate: local_delegate.id }
+      end
+    end
+    assert_redirected_to tournament_delegate_path(@tournament)
+
+    assert_raises(ActiveRecord::RecordNotFound) do
+      delete :remove_delegate, params: { id: @tournament.id, delegate: other_delegate.id }
+    end
+    assert TournamentDelegate.exists?(other_delegate.id)
+  end
+
+  test 'school delegation removal is scoped even when both tournaments have the same owner' do
+    sign_in users(:one)
+    other_school = tournaments(:two).schools.create!(name: 'Another School')
+    other_delegate = SchoolDelegate.create!(school: other_school, user: @user)
+    local_delegate = school_delegates(:one)
+
+    assert_difference -> { SchoolDelegate.where(school: @school).count }, -1 do
+      assert_no_difference -> { SchoolDelegate.where(school: other_school).count } do
+        delete :remove_school_delegate, params: { id: @tournament.id, delegate: local_delegate.id }
+      end
+    end
+    assert_redirected_to school_delegate_path(@tournament)
+
+    assert_raises(ActiveRecord::RecordNotFound) do
+      delete :remove_school_delegate, params: { id: @tournament.id, delegate: other_delegate.id }
+    end
+    assert SchoolDelegate.exists?(other_delegate.id)
+  end
+
   test 'a delegation POST without its parameter scope redirects with an alert' do
     sign_in users(:one)
 

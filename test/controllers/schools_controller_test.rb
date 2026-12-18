@@ -27,6 +27,21 @@ class SchoolsControllerTest < ActionController::TestCase
     assert_equal 'coach@example.com', @tournament.schools.find_by!(name: 'New School').email
   end
 
+  test 'the new school form submits the selected tournament and creates the school there' do
+    sign_in_owner
+    tournament = tournaments(:two)
+    get :new, params: { tournament: tournament.id }
+    assert_select 'input[name="school[tournament_id]"][value=?]', tournament.id.to_s
+
+    assert_no_difference -> { @tournament.schools.count } do
+      assert_difference -> { tournament.schools.count }, 1 do
+        post :create, params: { school: { name: 'Visiting School', tournament_id: tournament.id } }
+      end
+    end
+
+    assert_redirected_to tournament_path(tournament)
+  end
+
   test 'invalid coach email on creation displays validation errors without creating a school' do
     sign_in_owner
 
@@ -35,6 +50,7 @@ class SchoolsControllerTest < ActionController::TestCase
     end
 
     assert_template :new
+    assert_select 'input[name="school[tournament_id]"][value=?]', @tournament.id.to_s
     assert_select '#error_explanation', text: /Email is invalid/
   end
 
@@ -43,11 +59,24 @@ class SchoolsControllerTest < ActionController::TestCase
     get_edit(school_permission_key: @school_permission_key)
     assert_response :success
     assert_select 'input[type=hidden][name=school_permission_key][value=?]', @school_permission_key
+    assert_select 'input[name="school[tournament_id]"]', count: 0
 
     patch :update, params: { id: @school.id, school_permission_key: @school_permission_key,
-                             school: { name: @school.name, tournament_id: @tournament.id, email: 'coach@example.com' } }
+                             school: { email: 'coach@example.com' } }
     assert_redirected_to tournament_path(@tournament)
     assert_equal 'coach@example.com', @school.reload.email
+    assert_equal @tournament.id, @school.tournament_id
+  end
+
+  test 'editing a school cannot move it between two tournaments managed by the owner' do
+    sign_in_owner
+    tournament = tournaments(:two)
+
+    assert_no_changes -> { @school.reload.attributes } do
+      patch :update, params: { id: @school.id, school: { name: 'New Name', tournament_id: tournament.id } }
+    end
+
+    assert_redirected_to '/static_pages/not_allowed'
   end
 
   test 'invalid coach email keeps the saved address and displays validation errors' do
@@ -226,6 +255,14 @@ class SchoolsControllerTest < ActionController::TestCase
     sign_in_non_owner
     destroy
     redirect
+  end
+
+  test 'a school permission key cannot delete the school or its tournament matches' do
+    assert_no_difference [-> { @tournament.schools.count }, -> { @tournament.matches.count }] do
+      destroy(school_permission_key: @school_permission_key)
+    end
+
+    assert_redirected_to '/static_pages/not_allowed'
   end
 
   test 'view school' do

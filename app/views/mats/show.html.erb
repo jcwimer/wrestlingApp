@@ -1,7 +1,7 @@
 <h3>Mat <%= @mat.name %></h3>
 <h3>Tournament: <%= @mat.tournament.name %></h3>
 
-<%= turbo_stream_from @mat %>
+<%= tag.turbo_cable_stream_source channel: "TournamentStreamsChannel", data: { mat_id: @mat.id } %>
 
 <%= turbo_frame_tag dom_id(@mat, :current_match) do %>
   <%= render "mats/current_match",

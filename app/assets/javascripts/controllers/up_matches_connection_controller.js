@@ -4,56 +4,29 @@ export default class extends Controller {
   static targets = ["stream", "statusIndicator"]
 
   connect() {
-    this.setupSubscription()
-  }
-
-  disconnect() {
-    this.cleanupSubscription()
-  }
-
-  setupSubscription() {
-    this.cleanupSubscription()
-    this.setStatus("Connecting to server for real-time bout board updates...", "info")
-
     if (!this.hasStreamTarget) {
       this.setStatus("Error: Stream source not found.", "danger")
       return
     }
 
-    const signedStreamName = this.streamTarget.getAttribute("signed-stream-name")
-    if (!signedStreamName) {
-      this.setStatus("Error: Invalid stream source.", "danger")
-      return
-    }
-
-    if (!window.App || !window.App.cable) {
-      this.setStatus("Error: WebSockets unavailable. Bout board won't update in real-time. Refresh the page to update.", "danger")
-      return
-    }
-
-    this.subscription = App.cable.subscriptions.create(
-      {
-        channel: "Turbo::StreamsChannel",
-        signed_stream_name: signedStreamName
-      },
-      {
-        connected: () => {
-          this.setStatus("Connected: Bout board updating in real-time.", "success")
-        },
-        disconnected: () => {
-          this.setStatus("Disconnected: Live bout board updates paused.", "warning")
-        },
-        rejected: () => {
-          this.setStatus("Error: Live bout board connection rejected.", "danger")
-        }
-      }
-    )
+    this.setStatus("Connecting to server for real-time bout board updates...", "info")
+    this.updateStatus()
+    this.streamObserver = new MutationObserver(() => this.updateStatus())
+    this.streamObserver.observe(this.streamTarget, { attributeFilter: ["connected"] })
   }
 
-  cleanupSubscription() {
-    if (!this.subscription) return
-    this.subscription.unsubscribe()
-    this.subscription = null
+  disconnect() {
+    this.streamObserver?.disconnect()
+  }
+
+  updateStatus() {
+    if (!this.hasStreamTarget || !this.hasStatusIndicatorTarget) return
+
+    if (this.streamTarget.hasAttribute("connected")) {
+      this.setStatus("Connected: Bout board updating in real-time.", "success")
+    } else if (this.statusIndicatorTarget.classList.contains("alert-success")) {
+      this.setStatus("Disconnected: Live bout board updates paused.", "warning")
+    }
   }
 
   setStatus(message, type) {

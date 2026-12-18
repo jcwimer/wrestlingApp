@@ -17,7 +17,7 @@ class MatchChannel < ApplicationCable::Channel
       return
     end
 
-    stream_for @match
+    stream_tournament(self.class.broadcasting_for(@match), @match.tournament_id)
   end
 
   def send_scoreboard(data)
@@ -26,7 +26,7 @@ class MatchChannel < ApplicationCable::Channel
       return
     end
 
-    return unless can_manage_match?
+    return unless can_access_tournament?(:manage, @match.tournament_id)
 
     scoreboard_state = data['scoreboard_state']
     return if scoreboard_state.blank?
@@ -49,7 +49,7 @@ class MatchChannel < ApplicationCable::Channel
       return # Stop if no match context
     end
 
-    return unless can_manage_match?
+    return unless connection_current_user
 
     attributes_to_update = {}
     attributes_to_update[:w1_stat] = data['new_w1_stat'] if data.key?('new_w1_stat')
@@ -59,7 +59,8 @@ class MatchChannel < ApplicationCable::Channel
 
     changed_attributes = {}
     @match.with_lock do
-      @match.reload
+      next unless can_access_tournament?(:manage, @match.tournament_id)
+
       changed_attributes = attributes_to_update.reject do |attribute, value|
         @match.public_send(attribute) == value
       end
@@ -80,14 +81,17 @@ class MatchChannel < ApplicationCable::Channel
       return
     end
 
+    match = Match.find_by(id: @match.id)
+    return unless match && can_access_tournament?(:read, match.tournament_id)
+
     payload = {
-      w1_stat: @match.w1_stat,
-      w2_stat: @match.w2_stat,
-      score: @match.score,
-      win_type: @match.win_type,
-      winner_name: @match.winner&.name,
-      winner_id: @match.winner_id,
-      finished: @match.finished,
+      w1_stat: match.w1_stat,
+      w2_stat: match.w2_stat,
+      score: match.score,
+      win_type: match.win_type,
+      winner_name: match.winner&.name,
+      winner_id: match.winner_id,
+      finished: match.finished,
       scoreboard_state: Rails.cache.read(scoreboard_cache_key)
     }.compact
 
@@ -101,9 +105,5 @@ class MatchChannel < ApplicationCable::Channel
 
   def scoreboard_cache_key
     "tournament:#{@match.tournament_id}:match:#{@match.id}:scoreboard_state"
-  end
-
-  def can_manage_match?
-    can?(:manage, @match.tournament)
   end
 end

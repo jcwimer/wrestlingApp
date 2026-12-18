@@ -32,12 +32,14 @@
 
   <div class="tw:w-full tw:px-[15px] tw:md:w-1/2">
     <h3>Time Savers</h3>
-    <ul>
-      <li><%= link_to "Create Boys High School Weights (106-285)", "/tournaments/#{@tournament.id}/create_custom_weights?customValue=#{Weight::HS_WEIGHT_CLASSES}", data: { turbo_method: :get, turbo_confirm: 'Are you sure? This will delete all current weights.' } %></li>
-      <li><%= link_to "Create Girls High School Weights (100-235)", "/tournaments/#{@tournament.id}/create_custom_weights?customValue=#{Weight::HS_GIRLS_WEIGHT_CLASSES}", data: { turbo_method: :get, turbo_confirm: 'Are you sure? This will delete all current weights.' } %></li>
-      <li><%= link_to "Create Boys Middle School Weights (80-245)", "/tournaments/#{@tournament.id}/create_custom_weights?customValue=#{Weight::MS_WEIGHT_CLASSES}", data: { turbo_method: :get, turbo_confirm: 'Are you sure? This will delete all current weights.' } %></li>
-      <li><%= link_to "Create Girls Middle School Weights (72-235)", "/tournaments/#{@tournament.id}/create_custom_weights?customValue=#{Weight::MS_GIRLS_WEIGHT_CLASSES}", data: { turbo_method: :get, turbo_confirm: 'Are you sure? This will delete all current weights.' } %></li>
-    </ul>
+    <%= form_with url: create_custom_weights_tournament_path(@tournament), data: { turbo_confirm: "Are you sure? This will delete all current weights." } do %>
+      <ul>
+        <li><%= button_tag "Create Boys High School Weights (106-285)", name: "customValue", value: Weight::HS_WEIGHT_CLASSES, class: "btn btn-link" %></li>
+        <li><%= button_tag "Create Girls High School Weights (100-235)", name: "customValue", value: Weight::HS_GIRLS_WEIGHT_CLASSES, class: "btn btn-link" %></li>
+        <li><%= button_tag "Create Boys Middle School Weights (80-245)", name: "customValue", value: Weight::MS_WEIGHT_CLASSES, class: "btn btn-link" %></li>
+        <li><%= button_tag "Create Girls Middle School Weights (72-235)", name: "customValue", value: Weight::MS_GIRLS_WEIGHT_CLASSES, class: "btn btn-link" %></li>
+      </ul>
+    <% end %>
 
     <h3>Tournament Actions</h3>
     <ul>

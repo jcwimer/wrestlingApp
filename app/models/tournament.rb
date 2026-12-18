@@ -73,17 +73,26 @@ class Tournament < ApplicationRecord
   end
 
   def create_pre_defined_weights(weight_classes)
-    destroy_all_matches
-    weight_ids = weights.ids
-    wrestler_ids = Wrestler.where(weight_id: weight_ids).select(:id)
-    Teampointadjust.where(wrestler_id: wrestler_ids).delete_all
-    Wrestler.where(weight_id: weight_ids).delete_all
-    Weight.where(id: weight_ids).delete_all
-    weights.reset
-    wrestlers.reset
-    matches.reset
-    weight_classes.each do |w|
-      weights.create!(max: w)
+    with_lock(requires_new: true) do
+      destroy_all_matches(broadcast: false)
+      weight_ids = weights.ids
+      wrestler_ids = Wrestler.where(weight_id: weight_ids).select(:id)
+      Teampointadjust.where(wrestler_id: wrestler_ids).delete_all
+      Wrestler.where(weight_id: weight_ids).delete_all
+      Weight.where(id: weight_ids).delete_all
+      weights.reset
+      wrestlers.reset
+      matches.reset
+      rows = weight_classes.map do |max|
+        Weight.new(tournament: self, max:).validate!
+        { max: }
+      end
+      weights.insert_all!(rows)
+    end
+
+    ActiveRecord.after_all_transactions_commit do
+      TournamentCacheInvalidator.generation_completed(id)
+      broadcast_bout_board_changes(mats.to_a)
     end
   end
 
@@ -142,16 +151,16 @@ class Tournament < ApplicationRecord
     return unless tournament
 
     Turbo::StreamsChannel.broadcast_replace_to(
-      tournament,
+      TournamentStreamsChannel.broadcasting_for(tournament),
       target: 'up_matches_board',
       partial: 'tournaments/up_matches_board',
       locals: { tournament: tournament }
     )
   end
 
-  def destroy_all_matches
+  def destroy_all_matches(broadcast: true)
     matches.delete_all
-    reset_mats
+    reset_mats(broadcast:)
   end
 
   def matches_by_round(round)

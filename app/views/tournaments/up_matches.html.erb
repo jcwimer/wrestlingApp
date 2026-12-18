@@ -5,7 +5,8 @@
     </div>
   <% end %>
 
-  <%= turbo_stream_from @tournament, data: { up_matches_connection_target: "stream" } %>
+  <%= tag.turbo_cable_stream_source channel: "TournamentStreamsChannel",
+        data: { tournament_id: @tournament.id, up_matches_connection_target: "stream" } %>
   <div
     id="up-matches-cable-status-indicator"
     data-up-matches-connection-target="statusIndicator"

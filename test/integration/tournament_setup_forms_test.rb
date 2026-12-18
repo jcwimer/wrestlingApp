@@ -296,7 +296,7 @@ class TournamentSetupFormsTest < ActionDispatch::IntegrationTest
       patch weight_path(@weight), params: { weight: attributes }, headers: TURBO_HEADERS
     end
     assert_form_error(weight_path(@weight), "Max can't be blank")
-    assert_select 'input[name="weight[tournament_id]"][value=?]', @tournament.id.to_s
+    assert_select 'input[name="weight[tournament_id]"]', count: 0
   end
 
   test 'new and edit weight forms preserve decimal limits' do
@@ -329,7 +329,7 @@ class TournamentSetupFormsTest < ActionDispatch::IntegrationTest
       patch mat_path(mat), params: { mat: attributes }, headers: TURBO_HEADERS
     end
     assert_form_error(mat_path(mat), "Name can't be blank")
-    assert_select 'input[name="mat[tournament_id]"][value=?]', @tournament.id.to_s
+    assert_select 'input[name="mat[tournament_id]"]', count: 0
   end
 
   test 'school, weight, and mat creation require their visible fields when omitted' do

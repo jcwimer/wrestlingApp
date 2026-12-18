@@ -2,7 +2,7 @@
 
 class WeightsController < ApplicationController
   before_action :set_weight, only: %i[pool_order show edit update destroy]
-  before_action :check_access_manage, only: %i[new create update destroy edit]
+  before_action :check_access_manage, only: %i[new update destroy edit]
   before_action :check_access_read, only: [:show]
 
   # GET /weights/1
@@ -23,10 +23,7 @@ class WeightsController < ApplicationController
 
   # GET /weights/new
   def new
-    @weight = Weight.new
-    return unless params[:tournament]
-
-    @tournament = Tournament.find(params.require(:tournament))
+    @weight = @tournament.weights.build
   end
 
   # GET /weights/1/edit
@@ -38,8 +35,10 @@ class WeightsController < ApplicationController
   # POST /weights
   # POST /weights.json
   def create
-    @weight = Weight.new(weight_params)
-    @tournament = Tournament.find(weight_params[:tournament_id])
+    attributes = weight_params
+    @tournament = Tournament.find(attributes.delete(:tournament_id))
+    authorize! :manage, @tournament
+    @weight = @tournament.weights.build(attributes)
     respond_to do |format|
       if @weight.save
         format.html { redirect_to @tournament, notice: 'Weight was successfully created.' }
@@ -54,12 +53,12 @@ class WeightsController < ApplicationController
   # PATCH/PUT /weights/1
   # PATCH/PUT /weights/1.json
   def update
-    @tournament = @weight.tournament
-    destination_id = weight_params[:tournament_id]
-    authorize! :manage, Tournament.find(destination_id) if destination_id.present? && destination_id.to_s != @tournament.id.to_s
+    attributes = weight_params
+    tournament_id = attributes.delete(:tournament_id)
+    raise CanCan::AccessDenied if tournament_id.present? && tournament_id.to_s != @tournament.id.to_s
 
     respond_to do |format|
-      if @weight.update(weight_params)
+      if @weight.update(attributes)
         format.html { redirect_to @tournament, notice: 'Weight was successfully updated.' }
         format.json { head :no_content }
       else
@@ -128,8 +127,6 @@ class WeightsController < ApplicationController
       @tournament = @weight.tournament
     elsif params[:tournament]
       @tournament = Tournament.find(params.require(:tournament))
-    elsif params[:weight]
-      @tournament = Tournament.find(weight_params[:tournament_id])
     end
     authorize! :manage, @tournament
   end

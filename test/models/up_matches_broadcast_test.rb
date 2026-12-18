@@ -107,7 +107,7 @@ class UpMatchesBroadcastTest < ActiveSupport::TestCase
   end
 
   def stream_name_for(streamable)
-    Turbo::StreamsChannel.send(:stream_name_from, [streamable])
+    TournamentStreamsChannel.broadcasting_for(streamable)
   end
 
   # Broadcast payloads may be JSON-escaped in test adapters, so assert semantic markers.

@@ -44,6 +44,7 @@ Wrestling::Application.routes.draw do
     member do
       get :director
       post :reset_bout_board
+      post :create_custom_weights
     end
     resources :tournament_backups, only: [:index, :show, :destroy] do
       post :create, on: :collection
@@ -76,7 +77,6 @@ Wrestling::Application.routes.draw do
   get 'tournaments/:id/weigh_in/:weight'  => 'tournaments#weigh_in_weight'
   post 'tournaments/:id/weigh_in/:weight'  => 'tournaments#weigh_in_weight'
   get 'tournaments/:id/weigh_in'  => 'tournaments#weigh_in'
-  get 'tournaments/:id/create_custom_weights' => 'tournaments#create_custom_weights'
   get 'tournaments/:id/all_brackets' => 'tournaments#all_brackets'
   get 'tournaments/:id/brackets/:weight' => 'tournaments#bracket', :as => :weight_bracket
   post 'tournaments/:id/generate_matches' => 'tournaments#generate_matches'

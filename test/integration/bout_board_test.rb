@@ -93,9 +93,9 @@ class BoutBoardTest < ActionDispatch::IntegrationTest
 
     mat2_q4_original_match = Match.find(mat2_q4.id)
 
-    tournament_stream = Turbo::StreamsChannel.send(:stream_name_from, [@tournament])
-    mat1_stream = Turbo::StreamsChannel.send(:stream_name_from, [mat1])
-    mat2_stream = Turbo::StreamsChannel.send(:stream_name_from, [mat2])
+    tournament_stream = TournamentStreamsChannel.broadcasting_for(@tournament)
+    mat1_stream = TournamentStreamsChannel.broadcasting_for(mat1)
+    mat2_stream = TournamentStreamsChannel.broadcasting_for(mat2)
     mat1_scoreboard_stream = MatScoreboardChannel.broadcasting_for(mat1)
     mat2_scoreboard_stream = MatScoreboardChannel.broadcasting_for(mat2)
     ActionCable.server.pubsub.clear

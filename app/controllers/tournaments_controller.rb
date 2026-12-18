@@ -86,7 +86,7 @@ class TournamentsController < ApplicationController
   def remove_delegate
     return unless params[:delegate]
 
-    @delegate = TournamentDelegate.find(params.require(:delegate))
+    @delegate = @tournament.delegates.find(params.require(:delegate))
     @delegate.destroy
     respond_to do |format|
       format.html do
@@ -98,7 +98,7 @@ class TournamentsController < ApplicationController
   def remove_school_delegate
     return unless params[:delegate]
 
-    @delegate = SchoolDelegate.find(params.require(:delegate))
+    @delegate = school_delegations.find(params.require(:delegate))
     @delegate.destroy
     respond_to do |format|
       format.html do
@@ -128,9 +128,7 @@ class TournamentsController < ApplicationController
         end
       end
     end
-    @users_delegates = SchoolDelegate.includes(:user, :school)
-                                     .joins(:school)
-                                     .where(schools: { tournament_id: @tournament.id })
+    @users_delegates = school_delegations.includes(:user, :school)
   end
 
   def delegate
@@ -234,9 +232,16 @@ class TournamentsController < ApplicationController
   end
 
   def create_custom_weights
-    @custom = params.require(:customValue).split(',')
-    @tournament.create_pre_defined_weights(@custom)
-    redirect_to "/tournaments/#{@tournament.id}"
+    entries = params[:customValue].to_s.split(',', -1).map(&:strip)
+    weights = entries.filter_map { |entry| entry.to_d if entry.match?(/\A\d{1,14}(?:\.\d)?\z/) }
+    if weights.empty? || weights.size != entries.size || weights.uniq.size != weights.size || weights.any?(&:zero?)
+      redirect_to director_tournament_path(@tournament), status: :see_other,
+                                                         alert: 'Enter a list of distinct, positive weight classes.'
+      return
+    end
+
+    @tournament.create_pre_defined_weights(weights)
+    redirect_to @tournament, status: :see_other
   end
 
   def all_brackets
@@ -434,6 +439,10 @@ class TournamentsController < ApplicationController
   end
 
   private
+
+  def school_delegations
+    SchoolDelegate.where(school_id: @tournament.schools.select(:id))
+  end
 
   def delegation_search_user
     email = params[:search]

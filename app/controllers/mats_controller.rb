@@ -4,7 +4,7 @@ class MatsController < ApplicationController
   before_action :set_mat,
                 only: %i[show stat state scoreboard edit update destroy assign_next_match select_match]
   before_action :check_access,
-                only: %i[new create update destroy edit show stat state scoreboard assign_next_match select_match]
+                only: %i[new update destroy edit show stat state scoreboard assign_next_match select_match]
 
   # GET /mats/1
   # GET /mats/1.json
@@ -45,10 +45,7 @@ class MatsController < ApplicationController
 
   # GET /mats/new
   def new
-    @mat = Mat.new
-    return unless params[:tournament]
-
-    @tournament = Tournament.find(params.require(:tournament))
+    @mat = @tournament.mats.build
   end
 
   # GET /mats/1/edit
@@ -59,8 +56,10 @@ class MatsController < ApplicationController
   # POST /mats
   # POST /mats.json
   def create
-    @mat = Mat.new(mat_params)
-    @tournament = Tournament.find(mat_params[:tournament_id])
+    attributes = mat_params
+    @tournament = Tournament.find(attributes.delete(:tournament_id))
+    authorize! :manage, @tournament
+    @mat = @tournament.mats.build(attributes)
     respond_to do |format|
       if @mat.save
         format.html { redirect_to @tournament, notice: 'Mat was successfully created.' }
@@ -88,12 +87,12 @@ class MatsController < ApplicationController
   # PATCH/PUT /mats/1
   # PATCH/PUT /mats/1.json
   def update
-    @tournament = Tournament.find(@mat.tournament_id)
-    if mat_params[:tournament_id].present? && mat_params[:tournament_id].to_s != @mat.tournament_id.to_s
-      authorize! :manage, Tournament.find(mat_params[:tournament_id])
-    end
+    attributes = mat_params
+    tournament_id = attributes.delete(:tournament_id)
+    raise CanCan::AccessDenied if tournament_id.present? && tournament_id.to_s != @tournament.id.to_s
+
     respond_to do |format|
-      if @mat.update(mat_params)
+      if @mat.update(attributes)
         format.html { redirect_to @tournament, notice: 'Mat was successfully updated.' }
         format.json { head :no_content }
       else
@@ -131,8 +130,6 @@ class MatsController < ApplicationController
       @tournament = @mat.tournament
     elsif params[:tournament]
       @tournament = Tournament.find(params.require(:tournament))
-    elsif params[:mat]
-      @tournament = Tournament.find(mat_params[:tournament_id])
     end
     authorize! :manage, @tournament
   end

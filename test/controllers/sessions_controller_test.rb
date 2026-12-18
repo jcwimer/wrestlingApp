@@ -3,6 +3,8 @@
 require 'test_helper'
 
 class SessionsControllerTest < ActionController::TestCase
+  include ActionCable::TestHelper
+
   def setup
     @user = users(:one)
     @user.email = 'user@example.com'
@@ -103,7 +105,13 @@ class SessionsControllerTest < ActionController::TestCase
 
   test 'should destroy session' do
     session[:user_id] = @user.id
-    delete :destroy
+    session_id = session.id.public_id
+    stream = "action_cable/#{[@user.to_gid_param, session_id].sort.join(':')}"
+
+    assert_broadcast_on(stream, { type: 'disconnect', reconnect: false }) do
+      delete :destroy
+    end
+
     assert_redirected_to root_path
     assert_nil session[:user_id]
     assert_not_nil flash[:notice]
