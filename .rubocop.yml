@@ -8,7 +8,7 @@ plugins:
 AllCops:
   NewCops: enable
   SuggestExtensions: false
-  TargetRubyVersion: 4.0
+  TargetRubyVersion: 4.1
   Exclude:
     - 'bin/*'
     - 'db/schema.rb'

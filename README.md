@@ -9,7 +9,7 @@ Web application for running wrestling tournaments.
 
 | Component | Version / notes |
 |-----------|----------------|
-| Ruby | 4.0.10 |
+| Ruby | 4.1.0 |
 | Rails | 8.1.4.1 |
 | Node.js | 24 in the development Docker image; Vitest requires 22.12+, 24, or 26+ |
 | Database | SQLite (development/test), MariaDB (production) |
@@ -58,7 +58,7 @@ docker run -it -v $(pwd):/rails wrestlingdev-dev bin/rails db:migrate
 
 ### rbenv (local)
 
-With rbenv installed:
+With rbenv installed (and `pkg-config` available to build native gems on Linux):
 
 ```bash
 rbenv install # this reads the .ruby-version file
@@ -178,7 +178,7 @@ Primary production deployment uses Docker Compose with Traefik. On the server:
 
 Keep `deploy/docker-compose-prod.yml` and `deploy/kubernetes/` in sync when changing deployment config.
 
-The production image uses a multi-stage Ruby 4.0.10 / Alpine 3.24 build. Native gems and Tailwind assets are built in a separate stage; the runtime excludes compilers, Node/npm, development/test gems, and deployment secrets. It runs as the non-root `rails` user on container port 3000. Compose and Kubernetes retain external HTTP port 80; HTTPS terminates at the reverse proxy.
+The production image uses a multi-stage Ruby 4.1.0 / Alpine 3.24 build. Native gems and Tailwind assets are built in a separate stage; the runtime excludes compilers, Node/npm, development/test gems, and deployment secrets. It runs as the non-root `rails` user on container port 3000. Compose and Kubernetes retain external HTTP port 80; HTTPS terminates at the reverse proxy.
 
 ```bash
 docker build --pull -t wrestlingdev -f deploy/rails-prod-Dockerfile .
